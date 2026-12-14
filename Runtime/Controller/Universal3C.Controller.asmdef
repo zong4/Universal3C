@@ -1,0 +1,19 @@
+{
+    "name": "Universal3C.Controller",
+    "rootNamespace": "",
+    "references": [
+        "Universal3C.Core",
+        "Universal3C.Algorithms",
+        "Universal3C.Tracing",
+        "Universal3C.World"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

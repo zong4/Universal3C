@@ -1,0 +1,8 @@
+/* 状态机面板（移动、相机共用）：网格背景（参考 Animator 窗口） */
+GridBackground {
+    --grid-background-color: #2a2a2a;
+    --line-color: rgba(255, 255, 255, 0.035);
+    --thick-line-color: rgba(255, 255, 255, 0.08);
+    --spacing: 20;
+    --thick-lines: 10;
+}

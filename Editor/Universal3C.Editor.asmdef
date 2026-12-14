@@ -1,0 +1,22 @@
+{
+    "name": "Universal3C.Editor",
+    "rootNamespace": "",
+    "references": [
+        "Universal3C.Core",
+        "Universal3C.Controller",
+        "Universal3C.Cameras",
+        "Universal3C.Animation",
+        "Universal3C.Rewind"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

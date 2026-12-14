@@ -1,0 +1,19 @@
+{
+    "name": "Universal3C.Rewind",
+    "rootNamespace": "",
+    "references": [
+        "Universal3C.Core",
+        "Universal3C.Algorithms",
+        "Universal3C.Controller",
+        "Universal3C.Cameras"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

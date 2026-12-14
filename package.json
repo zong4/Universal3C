@@ -1,0 +1,38 @@
+{
+  "name": "com.zong4.universal3c",
+  "displayName": "Universal3C",
+  "version": "0.1.0-preview.1",
+  "author": { "name": "Zong" },
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/zong4/Universal3C.git" },
+  "unity": "2022.3",
+  "description": "Compose character movement, input and third-person camera rigs in Unity. Includes movement and camera graph editors, animation helpers and a rewind debugger.",
+  "keywords": ["character", "movement", "camera", "input"],
+  "dependencies": {
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Third Person",
+      "description": "A capsule controller and an orbit camera on a practice court with stairs, hurdles and walls. Uses the Built-in Render Pipeline and the legacy Input Manager.",
+      "path": "Samples~/ThirdPerson"
+    }
+  ],
+  "files": [
+    "Runtime/",
+    "Runtime.meta",
+    "Editor/",
+    "Editor.meta",
+    "Samples~/",
+    "package.json.meta",
+    "CHANGELOG.md",
+    "CHANGELOG.md.meta",
+    "LICENSE.md",
+    "LICENSE.md.meta",
+    "README.md.meta",
+    "README_CN.md",
+    "README_CN.md.meta"
+  ]
+}

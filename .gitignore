@@ -1,0 +1,18 @@
+# Unity and IDE output
+/Library/
+/Temp/
+/Obj/
+/Build/
+/Builds/
+/Logs/
+/UserSettings/
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.slnx
+*.user
+*.tgz
+.DS_Store
+Thumbs.db
