@@ -1,48 +1,98 @@
 # Universal3C
 
-Universal3C 提供角色移动、输入和第三人称镜头。角色上的移动模式决定怎么移动，过渡决定什么时候切换。镜头按移动模式选择 Rig。只需要移动时，可以单独用 Mover。
+[English](README.md)
 
-## 运行示例
+Unity 第三人称游戏的「3C」：**角色移动、操控和镜头**。设计参考 UE 的 Mover 和 Gameplay Cameras。
 
-1. 在 Unity 2022.3 工程中将 Active Input Handling 设为 **Input Manager (Old)** 或 **Both**。示例默认使用内置渲染管线。
-2. 在 **Window → Package Manager** 选择 **+ → Add package from git URL**，输入 `https://github.com/zong4/Universal3C.git`。本地开发时，选 **Add package from disk** 并打开包根目录的 `package.json`。如果已有 `.tgz` 压缩包，选 **Add package from tarball**。
-3. 在 **Universal3C → Samples → Third Person** 选择 **Import**。在 Project 窗口搜索 `t:Scene ThirdPerson`，双击 `Assets/Samples` 下的 `ThirdPerson.unity`。已导入过的示例可以直接打开。
-4. 进入 Play 模式，点击 Game 视图锁定鼠标。用 **WASD** 移动，**左 Shift** 冲刺，**空格** 跳跃，移动鼠标转动视角，滚轮缩放。
+![跑动、上滑索、抓单杠](Documentation~/images/demo.webp)
 
-往前走上台阶，跳过平台间隙。左边的跨栏逐个升高，右边的墙可以用来观察镜头避障。
+<sub>演示中的角色和动画来自作者的测试工程。包里只有代码和灰盒预制体。</sub>
 
-**直接使用源码**时，如果框架已经放在 `Assets` 下，跳过包安装。Unity 会忽略 `Samples~`。把其中的 `ThirdPerson` 文件夹连同内部的 `.meta` 文件复制到 `Assets/Samples/Universal3C/`，等导入完成后双击场景。同一工程只保留一份可见的示例。
+> **预览版**（0.1.0-preview.1）：API 可能还会调整。编辑器菜单、Tooltip 和日志目前都是中文。
 
-**URP 或 HDRP 工程**需要转换导入副本中 `Materials` 下的四个 Standard 材质。URP 可使用 Lit，保留原颜色作为 Base Color，Smoothness 设为 0.15。无需修改项目渲染管线。
+## 三个状态机怎么配合
 
-## 搭建灰盒
+![移动是主线；动画听过渡，镜头看模式](Documentation~/images/architecture.zh.png)
 
-示例的 **Greybox** 文件夹提供方块、斜坡、台阶、墙角和前倾墙五个预制体。拖入场景后，在根组件上改尺寸即可调整模型和碰撞体。台阶复用预先摆好的 64 级。默认不依赖文字包。需要显示数值时，继承 `Universal3C.World.GreyboxLabel` 并实现 `SetText(string text, float fontSize)`，把子物体上的组件拖到形状的 **Label** 字段。
+- **移动是主线**：`Mover` 在模式之间切换，不知道动画和镜头的存在。
+- **动画听「线」**：订阅 `Mover.TransitionTriggered`，在回调里设置 Animator 参数。图中的 `CharacterAnimator` 由项目自己编写，不在包里。
+- **镜头看「方框」**：`CameraDirector` 按当前模式选用对应的 Rig，并混合过去。
 
-## 查看组件如何配合
+## 移动
 
-| 选中对象 | Window → 3C 下的窗口 | 查看内容 |
+![移动状态机](Documentation~/images/movement.zh.png)
+
+除了图中的模式，包里还有两种载具模式：`VehicleMode`（坦克式操控）和 `VehicleAimMode`（相对镜头操控）。碰撞用胶囊扫描实现，不用 Rigidbody。角色能沿墙滑动、迈上台阶、贴地行走，也能站在 V 形沟里。
+
+## 镜头
+
+![按模式选 Rig，以及过渡栈](Documentation~/images/camera.zh.png)
+
+| 阶段 | 挂在哪 | 模块 |
 |---|---|---|
-| Player | 移动状态机 | 地面和下落模式之间的起跳、走出平台和落地过渡 |
-| Main Camera | 相机状态机 | 默认跟随 Rig 及其镜头模块 |
-| Rewind | 回放 | 运行中按 F9 暂停，拖动时间轴查看已录制的姿势 |
+| Pivot | `CameraRig` | `TargetPivot`、`PivotLag` |
+| Orbit | `CameraRig` | `OrbitInput`、`AutoRecenter`、`SteerTurn`、`YawLimit` |
+| Framing | `CameraRig` | `BoomDistance`、`PitchDistance`、`ScrollZoom`、`ShoulderOffset`、`SpeedFov` |
+| Collision | `CameraDirector` | `CameraCollision`（单个 Rig 的参数用 `CollisionSettings` 覆盖） |
+| Effects | `CameraDirector` | `CameraShake` |
 
-## 接入自己的角色
+## 编辑器工具
 
-保持角色根物体无旋转、缩放为 1，模型作为子物体独立转向。自动驱动时每帧读取一次输入。仅启用新输入系统的工程需要继承 `Universal3C.Inputs.InputSource`，实现 `Read()` 返回 `InputFrame`，把该组件接到 Mover。内置 F9 快捷键依赖旧输入系统。
+三个窗口都在 **Window → 3C** 下。
 
-手动驱动时先开启 `Mover.ManualUpdate`，在镜头 LateUpdate 前调用 `Step(frame, dt)`。同一渲染帧推进多步时，跳跃按下事件只提交一次，把累计鼠标和滚轮增量放在最后一步。未推进时镜头读到空输入。
+**移动状态机**：选中挂了 `Mover` 的物体，查看它的模式和过渡。在这里可以连线、设置初始模式、拖动调整从同一模式出发的过渡的检查顺序。
 
-| 扩展点 | 接入方式 |
+![移动状态机窗口](Documentation~/images/editor-movement-graph.png)
+
+**相机状态机**：选中挂了 `CameraDirector` 的相机。在这里给 Rig 勾选对应的模式，设置 Rig 之间的过渡时长和震动。
+
+![相机状态机窗口](Documentation~/images/editor-camera-graph.png)
+
+**回放**：给物体挂上 `RewindRecorder`，运行中按 **F9** 暂停，然后拖动时间轴。轨道上能看到移动模式、动画状态、镜头 Rig、触发的过渡，以及速度和镜头角度曲线。
+
+![回放窗口](Documentation~/images/editor-rewind.png)
+
+## 安装
+
+需要 Unity 2022.3 或更新版本。在 **Window → Package Manager** 选择 **+ → Add package from git URL**，输入：
+
+```
+https://github.com/zong4/Universal3C.git
+```
+
+自带的 `DeviceInputSource` 通过旧 Input Manager 读输入。要用它，需要把 **Project Settings → Player → Active Input Handling** 设为 **Input Manager (Old)** 或 **Both**。
+
+## 快速上手
+
+1. **角色**：新建一个空物体，不旋转、缩放为 1。挂上 `Mover`、`DeviceInputSource`、`LocomotionMode` 和 `FallingMode`，再把 `DeviceInputSource` 拖到 Mover 的 **Input Source**。模型放在子物体上，转向时转子物体，不要转 Mover 所在的物体。
+2. **过渡**：在移动状态机窗口里连线：Locomotion → Falling 用 `LeaveGroundTransition` 和 `JumpTransition`，Falling → Locomotion 用 `LandTransition`。
+3. **镜头**：
+   1. 给相机挂 `CameraDirector`，**Target** 设为角色。
+   2. 在组件的右键菜单里选 **新建 Rig**。
+   3. 给相机加一个空的子物体，拖到 Director 的 **View** 和 Mover 的 **Camera Transform**。
+4. **运行**：点击 Game 视图，**WASD** 移动，**Shift** 冲刺，**空格** 跳跃，鼠标转视角。
+
+要用手柄冲刺和转视角，先在 Input Manager 里加好对应的轴，再把轴名填进 `DeviceInputSource` 的字段。
+
+## 扩展
+
+| 想加 | 做法 |
 |---|---|
-| 移动模式 | 继承 `MovementMode`，实现 `Tick`，挂到 Mover 所在物体。用 `ctx.GetData<T>(this)` 取得模式状态。若 `ModeData` 持有可变集合，重写 `Clone()` 复制集合。用稳定的 `[ModeId("mygame:glide")]` 保留镜头绑定 |
-| 模式过渡 | 继承 `MovementTransition<TFrom, TTo>`，标注 `[System.Serializable]` 并提供公共无参构造。用 `Evaluate` 判断，在 `OnTrigger` 初始化目标状态。通过移动状态机窗口连线。监听 `TransitionTriggered` 时读取事件参数的 `FromMode` 和 `ToMode` |
-| 镜头模块 | 继承 `OptionalCameraModule`，实现 `Stage` 和 `Process`。Pivot、Orbit、Framing 挂到 CameraRig，Collision、Effects 挂到 CameraDirector |
+| 输入源 | 继承 `InputSource`，在 `Read()` 里返回 `InputFrame`。接新 Input System、AI、回放都走这里 |
+| 移动模式 | 继承 `MovementMode`，实现 `Tick`。模式自己的状态放在 `ModeData` 子类里，用 `ctx.GetData<T>(this)` 取。加上 `[ModeId("mygame:glide")]`，改类名后镜头绑定不会丢 |
+| 模式过渡 | 继承 `MovementTransition<TFrom, TTo>`，标注 `[Serializable]`，实现 `Evaluate` 和 `OnTrigger` |
+| 镜头模块 | 继承 `OptionalCameraModule`，实现 `Stage` 和 `Process` |
 
-使用自定义 asmdef 时，输入类型位于 `Universal3C.Inputs` 命名空间，程序集引用填 `Universal3C.Core`。移动和镜头分别引用 `Universal3C.Controller` 和 `Universal3C.Cameras`。
+要自己推进模拟时，开启 `Mover.ManualUpdate`，在镜头的 LateUpdate 之前调用 `Step(frame, dt)`。
 
-包依赖 Unity 内置的物理、动画和 UI Elements 模块。迁移已有工程时保留原脚本的元数据，避免同时安装包并保留 Assets 下的同一份框架。
+如果你的脚本放在 asmdef 里，输入相关的类型引用 `Universal3C.Core`，其余按需引用 `Universal3C.Controller`、`Universal3C.Cameras`、`Universal3C.Animation`、`Universal3C.World` 或 `Universal3C.Rewind`。
+
+## 示例
+
+**Greybox**：在 Package Manager 里选 **Universal3C → Samples → Greybox → Import** 导入。示例包含 Block、Ramp、Stairs、Corner、LeaningWall 五个可调尺寸、带尺寸标注的预制体，以及一个按世界坐标画网格的着色器（URP 和内置管线都能用）。
+
+包里还有面向 Humanoid 的动画工具：距离匹配、步幅缩放、脚锁定和脚步阶段同步。
 
 ## 许可证
 
-[MIT 许可证](LICENSE.md) · Copyright (c) 2026 Zong
+[MIT](LICENSE.md) © 2026 Zong

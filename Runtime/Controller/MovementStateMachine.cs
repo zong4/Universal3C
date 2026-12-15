@@ -64,7 +64,7 @@ namespace Universal3C.Controller
 
             StartMode = startMode != null ? startMode : (modes.Count > 0 ? modes[0] : null);
             if (StartMode == null)
-                Debug.LogError("Player 上没有移动模式", _logContext);
+                Debug.LogError($"{(_logContext != null ? _logContext.name : "Mover")} 上没有移动模式（MovementMode 组件）", _logContext);
         }
 
         /// <summary>

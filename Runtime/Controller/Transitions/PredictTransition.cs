@@ -1,4 +1,5 @@
 using System;
+using Universal3C.Algorithms;
 using UnityEngine;
 
 namespace Universal3C.Controller
@@ -11,6 +12,11 @@ namespace Universal3C.Controller
     /// - 还没碰到检测范围就被托住（落地、落在陡坡上）：不进
     /// - 碰到检测范围以后接着走，找离挂上去的位置最近的时刻：那时的挂点是终点，离现在多久就是飞多久
     /// - 预测的时间用完了还在靠近：先不进，等再近一点
+    ///
+    /// 开销：往后模拟要拷贝状态、每步扫描，所以先粗筛，大部分空中的帧不用模拟：
+    /// - 角色身上没有能挂的模式：不预测
+    /// - 预测时间里最远能走到的范围内一个 Trigger 都没有：不预测（只做一次重叠检查，不分配内存）
+    /// 触发时直接用这一帧判断时算好的结果，不再算一遍
     /// </summary>
     [Serializable]
     public class PredictTransition : MovementTransition<FallingMode, LerpMode>
@@ -22,6 +28,9 @@ namespace Universal3C.Controller
 
         // 托住角色的面的法线往上超过这么多，算被托住。竖直的墙不算，留一点浮点误差
         private const float SupportTolerance = 0.01f;
+
+        // 粗筛范围多放的余量（米）：浮点误差、滑动时的一点点偏差
+        private const float ReachMargin = 0.1f;
 
         private const float DrawTime = 5f;   // 触发时的预测轨迹画多久（秒）
 
@@ -45,14 +54,42 @@ namespace Universal3C.Controller
         [Tooltip("调试：画预测的轨迹（Game 视图要打开 Gizmos）。黄色是没打中的，白色是触发那一刻的")]
         [SerializeField] private bool drawPath;
 
+        // ---------------- 运行时状态 ----------------
+
+        // Evaluate 刚算出来要触发的结果，紧接着的 OnTrigger 直接用（状态机判断成立以后马上调 OnTrigger，中间状态不变）。
+        // 不是跨帧的状态：OnTrigger 用完就清掉；对不上这次的上下文就重新算
+        [NonSerialized] private Prediction _pending;
+        [NonSerialized] private MoverContext _pendingContext;
+
         // ---------------- 对外的方法 ----------------
 
-        public override bool Evaluate(MoverContext ctx) => TryPredict(ctx, Color.yellow, 0f, out _);
+        public override bool Evaluate(MoverContext ctx)
+        {
+            _pendingContext = null;
+            if (!TryPredict(ctx, Color.yellow, 0f, out Prediction result))
+                return false;
+            _pending = result;
+            _pendingContext = ctx;
+            return true;
+        }
 
-        // 重新算一次，不把结果存下来：Transition 上不存运行时状态，状态一样算出来也一样
         public override void OnTrigger(MoverContext ctx)
         {
-            if (TryPredict(ctx, Color.white, DrawTime, out Prediction result))
+            Prediction result;
+            bool found;
+            if (ReferenceEquals(_pendingContext, ctx))
+            {
+                result = _pending;
+                found = true;
+                if (drawPath)
+                    TryPredict(ctx, Color.white, DrawTime, out _);   // 只为了画触发那一刻的轨迹（调试）
+            }
+            else
+            {
+                found = TryPredict(ctx, Color.white, DrawTime, out result);
+            }
+            _pendingContext = null;
+            if (found)
                 To.BeginArc(ctx, result.Position, Mathf.Max(result.Time, minTime), result.Target, result.Mode);
         }
 
@@ -61,10 +98,15 @@ namespace Universal3C.Controller
         private bool TryPredict(MoverContext ctx, Color color, float drawTime, out Prediction result)
         {
             result = default;
+            if (!MightReachTrigger(ctx))
+                return false;
+
             MoverContext copy = ctx.Clone();
             float best = float.MaxValue;
-            for (float time = StepTime; time <= maxTime; time += StepTime)
+            int steps = Mathf.FloorToInt(maxTime / StepTime + 1e-3f);   // 用整数计步：浮点累加会让最后一步时有时无
+            for (int step = 1; step <= steps; step++)
             {
+                float time = step * StepTime;
                 Vector3 before = copy.Internal.Position;
                 From.Step(copy, StepTime);
                 if (drawPath)
@@ -89,6 +131,19 @@ namespace Universal3C.Controller
                     return result.Mode != null;
             }
             return false;
+        }
+
+        // 粗筛：值不值得往后模拟。
+        // 最远能走多远：水平速度最多是 max(现在的, 空中靠输入能加到的)（下落模式的空中控制不会超过它），
+        // 竖直按现在的竖直速度加重力；碰撞只会让位移变短。这个范围里一个 Trigger 都没有，就肯定碰不到能挂的东西
+        private bool MightReachTrigger(MoverContext ctx)
+        {
+            if (From.GetComponent<AttachMode>() == null)
+                return false;
+            float t = maxTime;
+            float horizontal = Mathf.Max(VectorMath.Horizontal(ctx.State.Velocity).magnitude, From.AirSpeed);
+            float reach = horizontal * t + Mathf.Abs(ctx.Internal.VerticalSpeed) * t + 0.5f * From.Gravity * t * t + ReachMargin;
+            return ctx.Collision.HasTriggerNear(ctx.Internal.Position, reach);
         }
     }
 }

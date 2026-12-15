@@ -46,6 +46,14 @@ namespace Universal3C.Controller
         [Tooltip("空中控制的加速度（米/秒²）：往输入方向加速、转向、减速都按它。没有输入时保持原来的水平速度")]
         [SerializeField, Min(0f)] private float airAcceleration = 8f;
 
+        // ---------------- 对外（属性、事件） ----------------
+
+        /// <summary>重力加速度（米/秒²）</summary>
+        public float Gravity => gravity;
+
+        /// <summary>空中靠输入最多加到多快（米/秒）</summary>
+        public float AirSpeed => airSpeed;
+
         // ---------------- 对外的方法 ----------------
 
         /// <summary>这个模式自己的状态</summary>

@@ -86,7 +86,8 @@ namespace Universal3C.Controller
             ctx.State.AttachTarget = data.Destination;
             ctx.State.AttachMode = data.DestinationMode;
             ctx.State.AttachTime = data.Duration;
-            if (data.Destination != null)
+            // 只给了去处、没说用哪个模式挂（自己写的 Transition 调 Begin 时传了 null）：不知道要朝哪，不转身
+            if (data.Destination != null && data.DestinationMode != null)
                 ctx.State.FaceDirection = data.DestinationMode.GetFaceDirection(ctx, data.Destination);
         }
 

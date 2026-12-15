@@ -21,7 +21,7 @@ namespace Universal3C.Animation
         // ---------------- 参数 ----------------
 
         [Tooltip("放开以后，钉住的脚多久（秒）交回动画")]
-        [SerializeField] private float unlockTime = 0.15f;
+        [SerializeField, Min(0f)] private float unlockTime = 0.15f;
 
         [Tooltip("动画里的脚离钉住的点超过这个距离（米）就马上放开（被传送、被推走时）")]
         [SerializeField] private float maxDistance = 0.3f;
@@ -56,8 +56,9 @@ namespace Universal3C.Animation
         /// <summary>每帧（Update，在 Lock / Release 之后）：放开中降权重</summary>
         public void Tick(float dt)
         {
+            // unlockTime 是 0：马上交回动画（dt 也可能是 0，0 / 0 会变成 NaN）
             if (!_held && !_requested)
-                _weight = Mathf.MoveTowards(_weight, 0f, dt / unlockTime);
+                _weight = unlockTime > 0f ? Mathf.MoveTowards(_weight, 0f, dt / unlockTime) : 0f;
         }
 
         /// <summary>IK 回调里的一只脚：要开始锁就记下，锁着就按权重往钉住的点拉。index：左 0、右 1</summary>

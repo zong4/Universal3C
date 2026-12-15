@@ -78,6 +78,17 @@ namespace Universal3C.Cameras
             _layers.Add(new Layer { Rig = rig, Duration = Mathf.Max(0f, blendTime) });
         }
 
+        /// <summary>
+        /// 丢掉 Rig 已经被删掉的层（运行中删了一个还在过渡里的 Rig）。下面的层被丢掉时画面会跳一下；
+        /// 最上面一层被丢掉时，下面那层变成当前 Rig，调用的人下一次判断会再切走。全丢光了栈就是空的
+        /// </summary>
+        public void RemoveMissing()
+        {
+            for (int i = _layers.Count - 1; i >= 0; i--)
+                if (_layers[i].Rig == null)
+                    _layers.RemoveAt(i);
+        }
+
         /// <summary>取消过渡：只留最上面一层（比如传送以后镜头直接到位）</summary>
         public void Cut()
         {

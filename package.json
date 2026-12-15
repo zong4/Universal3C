@@ -15,9 +15,9 @@
   },
   "samples": [
     {
-      "displayName": "Third Person",
-      "description": "A capsule controller and an orbit camera on a practice court with stairs, hurdles and walls. Uses the Built-in Render Pipeline and the legacy Input Manager.",
-      "path": "Samples~/ThirdPerson"
+      "displayName": "Greybox",
+      "description": "Block, Ramp, Stairs, Corner and LeaningWall prefabs with measurement labels, a world-space grid shader for URP and the Built-in Render Pipeline, and grid materials.",
+      "path": "Samples~/Greybox"
     }
   ],
   "files": [
@@ -31,6 +31,7 @@
     "CHANGELOG.md.meta",
     "LICENSE.md",
     "LICENSE.md.meta",
+    "README.md",
     "README.md.meta",
     "README_CN.md",
     "README_CN.md.meta"

@@ -276,7 +276,7 @@ namespace Universal3C.EditorTools
                 return false;
             if (_recorder != null)
                 return true;
-            _recorder = FindObjectOfType<RewindRecorder>();
+            _recorder = FindFirstObjectByType<RewindRecorder>();
             _playing = false;
             _hasSelection = false;
             _stateNames.Clear();

@@ -58,8 +58,12 @@ namespace Universal3C.Cameras
 
         // ---------------- 对外（属性、事件） ----------------
 
-        /// <summary>跟随的目标</summary>
-        public Transform Target => target;
+        /// <summary>跟随的目标。运行中可以换（比如重生以后的新角色）：下一帧重新找它上面的移动组件、重新按它的模式选 Rig</summary>
+        public Transform Target
+        {
+            get => target;
+            set => target = value;
+        }
 
         /// <summary>目标上的移动组件（可能没有）：模块从这里读状态</summary>
         public Mover Mover { get; private set; }
@@ -101,6 +105,7 @@ namespace Universal3C.Cameras
         // 每次比较一下组件有没有变，变了才重新排序
         private readonly CameraModuleList _moduleList = new CameraModuleList(global: true);
         private bool _rigsDirty = true;
+        private Transform _moverSource;   // Mover 是从哪个目标上找的：target 换了就重新找
 
         // ---------------- Unity 生命周期 ----------------
 
@@ -110,7 +115,7 @@ namespace Universal3C.Cameras
             _fov = Camera.fieldOfView;
             _yaw = transform.eulerAngles.y;
             _pitch = pitch;
-            Mover = target != null ? target.GetComponent<Mover>() : null;
+            RefreshMover();
             RefreshRigs();
             _moduleList.Refresh(this);
         }
@@ -120,20 +125,12 @@ namespace Universal3C.Cameras
         // 子物体（Rig）加了、删了：重新收集
         private void OnTransformChildrenChanged() => _rigsDirty = true;
 
-        private void Start()
-        {
-            if (!Application.isPlaying)
-                return;
-            // 开局：按初始模式选 Rig，不过渡。各物体的 Start 谁先谁后不确定，先让移动组件初始化，当前模式才有值
-            if (Mover != null)
-                Mover.EnsureInitialized();
-            _blend.Push(_stateMachine.RigFor(CurrentMode()), 0f);
-        }
-
         private void LateUpdate()
         {
             if (target == null)
                 return;
+            if (target != _moverSource)
+                RefreshMover();
             if (_rigsDirty)
                 RefreshRigs();
             _moduleList.Refresh(this);
@@ -142,6 +139,10 @@ namespace Universal3C.Cameras
                 Preview();
                 return;
             }
+            // 过渡栈里的 Rig 被删了：丢掉那一层；栈空了（开局、当时还没有 Rig、Rig 都被删了）按现在的模式直接选一个
+            _blend.RemoveMissing();
+            if (_blend.IsEmpty)
+                StartRig();
             if (_blend.IsEmpty)
                 return;
             DeltaTime = Time.deltaTime;
@@ -252,6 +253,23 @@ namespace Universal3C.Cameras
         {
             transform.SetPositionAndRotation(pose.Position, pose.Rotation);
             Camera.fieldOfView = pose.FieldOfView;
+        }
+
+        // 找目标上的移动组件。换了目标、移动的模式也跟着换了，Rig 的对应关系要重建
+        private void RefreshMover()
+        {
+            _moverSource = target;
+            Mover = target != null ? target.GetComponent<Mover>() : null;
+            _rigsDirty = true;
+        }
+
+        // 栈是空的时候：按现在的模式选 Rig，不过渡。
+        // 各物体的 Start 谁先谁后不确定，先让移动组件初始化，当前模式才有值
+        private void StartRig()
+        {
+            if (Mover != null)
+                Mover.EnsureInitialized();
+            _blend.Push(_stateMachine.RigFor(CurrentMode()), 0f);
         }
 
         private void RefreshRigs()

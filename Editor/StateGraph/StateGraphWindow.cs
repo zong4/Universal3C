@@ -93,7 +93,7 @@ namespace Universal3C.EditorTools
             Reacquire();
             OnSelectionChanged();
             if (_target == null)
-                SetTarget(FindObjectOfType<TTarget>());
+                SetTarget(FindFirstObjectByType<TTarget>());
             // 存过视角就接着用（重新加载脚本、进入运行时都走这里）；第一次打开窗口才移到内容中间
             Rebuild(frame: !hasView);
 

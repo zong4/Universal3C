@@ -50,7 +50,7 @@ namespace Universal3C.Tools
 
         // ---------------- 参数 ----------------
 
-        [Tooltip("录谁：它和它下面的所有物体")]
+        [Tooltip("录谁：它和它下面的所有物体（开始运行时就在的；之后新加的子物体不录，被删掉的跳过）")]
         [SerializeField] private Mover mover;
 
         [Tooltip("角色的 Animator，录动画状态")]
@@ -213,6 +213,8 @@ namespace Universal3C.Tools
             for (int i = 0; i < count; i++)
             {
                 Transform t = _transforms[i];
+                if (t == null)
+                    continue;   // 运行中被删掉的（特效、换下来的道具）：跳过，不然每帧抛异常、录制中断
                 frame.Positions[i] = t.localPosition;
                 frame.Rotations[i] = t.localRotation;
                 frame.Actives[i] = t.gameObject.activeSelf;
@@ -260,6 +262,8 @@ namespace Universal3C.Tools
             for (int i = 0; i < _transforms.Length; i++)
             {
                 Transform t = _transforms[i];
+                if (t == null)
+                    continue;
                 t.localPosition = frame.Positions[i];
                 t.localRotation = frame.Rotations[i];
                 if (t.gameObject.activeSelf != frame.Actives[i])

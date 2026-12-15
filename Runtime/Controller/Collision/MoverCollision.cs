@@ -26,7 +26,7 @@ namespace Universal3C.Controller
         // ---------------- 参数 ----------------
 
         [Tooltip("一次移动里最多沿表面滑几次")]
-        [SerializeField] private int maxSlides = 4;
+        [SerializeField, Min(1)] private int maxSlides = 4;   // 0 的话一次都不滑，角色完全走不动
 
         [Tooltip("和哪些层碰撞")]
         [SerializeField] private LayerMask collisionMask = ~0;
@@ -97,6 +97,16 @@ namespace Universal3C.Controller
                     return owner;
             }
             return null;
+        }
+
+        /// <summary>
+        /// 胶囊在 position、往外放大 reach 米以后，有没有碰到任何 Trigger（不管属于谁）。
+        /// 给开销大的检查（轨迹预测）先粗筛：附近一个 Trigger 都没有，就不用往后模拟了
+        /// </summary>
+        public bool HasTriggerNear(Vector3 position, float reach)
+        {
+            GetCapsulePoints(position, out Vector3 p0, out Vector3 p1);
+            return Trace.OverlapCapsuleTriggers(p0, p1, _capsule.radius + Mathf.Max(0f, reach), collisionMask, SelfFilter, _overlaps) > 0;
         }
 
         // ---------------- 内部 ----------------

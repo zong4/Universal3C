@@ -2,53 +2,97 @@
 
 [中文说明](README_CN.md)
 
-Universal3C is a Unity package for third-person character movement, controls and cameras. Attach movement modes to a character, connect them with transitions, and select camera rigs by mode. The controller also works without a camera.
+Third-person **character movement, controls and camera** for Unity, inspired by Unreal Engine's Mover and Gameplay Cameras.
 
-## Try the sample
+![Running, ziplining and swinging on a bar](Documentation~/images/demo.webp)
 
-1. In Unity 2022.3, set Active Input Handling to **Input Manager (Old)** or **Both**. The sample uses the Built-in Render Pipeline by default.
-2. In **Window → Package Manager**, choose **+ → Add package from git URL** and enter `https://github.com/zong4/Universal3C.git`. For a local checkout, use **Add package from disk** and select `package.json`. For a `.tgz` archive, use **Add package from tarball**.
-3. Select **Universal3C → Samples → Third Person → Import**. In the Project window, search for `t:Scene ThirdPerson` and double-click `ThirdPerson.unity` under `Assets/Samples`. If already imported, open the scene directly.
-4. Enter Play mode and click the Game view. Use **WASD** to move, **Left Shift** to sprint, **Space** to jump, the mouse to orbit and the wheel to zoom.
+<sub>The character and animations come from the author's test project. The package contains the code and the greybox prefabs only.</sub>
 
-Climb the center steps and jump across the gap. The left lane has hurdles of increasing height. Orbit near the walls on the right to see how the camera handles obstacles.
+> **Preview** (0.1.0-preview.1): the API may still change. Editor menus, tooltips and log messages are in Chinese.
 
-**Using the source under Assets** — Skip package installation. Unity ignores `Samples~`. Copy its `ThirdPerson` folder, including the `.meta` files inside, to `Assets/Samples/Universal3C/`. Double-click the scene after import. Keep only one visible copy of the sample per project.
+## How it fits together
 
-**URP and HDRP** — Convert the four Standard materials in the imported sample's `Materials` folder. For URP, use Lit with the original colors as Base Color and a Smoothness of 0.15. Keep the project's render pipeline unchanged.
+![Movement drives; animation listens to transitions; the camera picks a rig per mode](Documentation~/images/architecture.en.png)
 
-## Build a course
+- **Movement leads.** `Mover` switches between modes and does not know that animation or the camera exist.
+- **Animation listens to transitions.** Subscribe to `Mover.TransitionTriggered` and set Animator parameters. `CharacterAnimator` in the picture is project code; the package does not include it.
+- **The camera watches the mode.** `CameraDirector` uses the rig bound to the current mode and blends to it.
 
-The sample's **Greybox** folder contains Block, Ramp, Stairs, Corner and LeaningWall prefabs. Drag them into a scene and edit the dimensions on the root component. Stairs reuse up to 64 existing steps. The shapes work without a text package. To display measurements, subclass `Universal3C.World.GreyboxLabel`, implement `SetText(string text, float fontSize)`, and assign the child component to the shape's **Label** field.
+## Movement
 
-## Inspect the setup
+![Movement state machine](Documentation~/images/movement.en.png)
 
-The editor menus are currently in Chinese.
+Besides the modes above, the package has two vehicle modes: `VehicleMode` (tank controls) and `VehicleAimMode` (camera-relative). Collision uses capsule sweeps instead of a Rigidbody: the character slides along walls, steps up ledges, snaps to the ground and stands in V-shaped ditches.
 
-| Select | Open under Window → 3C | What to inspect |
+## Camera
+
+![Camera rigs per mode and the blend stack](Documentation~/images/camera.en.png)
+
+| Stage | Where | Modules |
 |---|---|---|
-| Player | 移动状态机 | The jump, walk-off and landing transitions between two modes |
-| Main Camera | 相机状态机 | The default follow rig and its camera modules |
-| Rewind | 回放 | Press F9 during play, then scrub recorded poses while paused |
+| Pivot | `CameraRig` | `TargetPivot`, `PivotLag` |
+| Orbit | `CameraRig` | `OrbitInput`, `AutoRecenter`, `SteerTurn`, `YawLimit` |
+| Framing | `CameraRig` | `BoomDistance`, `PitchDistance`, `ScrollZoom`, `ShoulderOffset`, `SpeedFov` |
+| Collision | `CameraDirector` | `CameraCollision` (per-rig overrides: `CollisionSettings`) |
+| Effects | `CameraDirector` | `CameraShake` |
 
-Keep the player root unrotated and at unit scale. Rotate the visual child independently.
+## Editor tools
 
-## Extend the controller
+All three windows are under **Window → 3C**.
 
-Implement `Universal3C.Inputs.InputSource.Read()` to supply an `InputFrame` and assign the component to the Mover. Projects using only the new Input System need their own adapter. The built-in F9 shortcut uses the legacy Input Manager.
+**移动状态机 (movement graph).** Select the object with `Mover` to see its modes and transitions. You can connect modes, set the start mode, and reorder the transitions that leave a mode.
 
-For manual simulation, enable `Mover.ManualUpdate` and call `Step(frame, dt)` before the camera's LateUpdate. If several steps share a render frame, submit each jump press once and include accumulated mouse and wheel deltas in the last step. The camera reads empty input on frames without a step.
+![Movement graph window](Documentation~/images/editor-movement-graph.png)
 
-| Extension | How to connect it |
+**相机状态机 (camera graph).** Select the camera with `CameraDirector` to bind rigs to modes and set the blend time and shake of each rig transition.
+
+![Camera graph window](Documentation~/images/editor-camera-graph.png)
+
+**回放 (rewind).** Add `RewindRecorder` to an object, press **F9** during play, and scrub through the recording. The tracks show the movement mode, animation state, camera rig, transition events, velocity and camera angle.
+
+![Rewind window](Documentation~/images/editor-rewind.png)
+
+## Install
+
+You need Unity 2022.3 or later. In **Window → Package Manager**, choose **+ → Add package from git URL** and enter:
+
+```
+https://github.com/zong4/Universal3C.git
+```
+
+The built-in `DeviceInputSource` reads the legacy Input Manager. To use it, set **Project Settings → Player → Active Input Handling** to **Input Manager (Old)** or **Both**.
+
+## Quick start
+
+1. **Character.** Create an empty object with no rotation and a scale of 1. Add `Mover`, `DeviceInputSource`, `LocomotionMode` and `FallingMode`, then drag `DeviceInputSource` into the Mover's **Input Source**. Put the model on a child object. To turn the character, rotate the child, not the Mover's object.
+2. **Transitions.** In the movement graph, connect Locomotion → Falling with `LeaveGroundTransition` and `JumpTransition`, and Falling → Locomotion with `LandTransition`.
+3. **Camera.**
+   1. Add `CameraDirector` to the camera and set **Target** to the character.
+   2. From the component's context menu, choose **新建 Rig** (new rig).
+   3. Add an empty child to the camera and assign it to the Director's **View** and the Mover's **Camera Transform**.
+4. **Play.** Click the Game view, then move with **WASD**, sprint with **Shift**, jump with **Space** and look around with the mouse.
+
+To use a gamepad for sprint and look, add those axes in the Input Manager and type their names into the `DeviceInputSource` fields.
+
+## Extend
+
+| Add | How |
 |---|---|
-| Movement mode | Derive from `MovementMode`, implement `Tick` and attach the component alongside Mover. Access mode state with `ctx.GetData<T>(this)`. Override `ModeData.Clone()` to copy owned mutable collections. Use a stable `[ModeId("mygame:glide")]` to preserve camera bindings |
-| Transition | Derive from `MovementTransition<TFrom, TTo>` with `[System.Serializable]` and a public parameterless constructor. Test conditions in `Evaluate` and initialize target state in `OnTrigger`. Connect modes in the movement graph. In `TransitionTriggered` handlers, read `FromMode` and `ToMode` from the event argument |
-| Camera module | Derive from `OptionalCameraModule` and implement `Stage` and `Process`. Attach Pivot, Orbit and Framing modules to CameraRig. Attach Collision and Effects modules to CameraDirector |
+| Input source | Derive from `InputSource` and return an `InputFrame` from `Read()`. Use this for the new Input System, AI or replays |
+| Movement mode | Derive from `MovementMode` and implement `Tick`. Keep per-mode state in a `ModeData` subclass and read it with `ctx.GetData<T>(this)`. Add `[ModeId("mygame:glide")]` so camera bindings survive renames |
+| Transition | Derive from `MovementTransition<TFrom, TTo>` and mark it `[Serializable]`. Implement `Evaluate` and `OnTrigger` |
+| Camera module | Derive from `OptionalCameraModule` and implement `Stage` and `Process` |
 
-If you use an asmdef, reference `Universal3C.Core` for types in the `Universal3C.Inputs` namespace. Reference `Universal3C.Controller` for movement and `Universal3C.Cameras` for cameras.
+To step the simulation yourself, enable `Mover.ManualUpdate` and call `Step(frame, dt)` before the camera's LateUpdate.
 
-The package uses Unity's built-in physics, animation and UI Elements modules. Do not install a second copy alongside the same framework under `Assets`. Preserve the original script metadata when migrating scenes.
+If your scripts use an asmdef, reference `Universal3C.Core` for input types, plus `Universal3C.Controller`, `Universal3C.Cameras`, `Universal3C.Animation`, `Universal3C.World` or `Universal3C.Rewind` as needed.
+
+## Samples
+
+**Greybox.** To import it, select **Universal3C → Samples → Greybox → Import** in the Package Manager. It contains resizable Block, Ramp, Stairs, Corner and LeaningWall prefabs with measurement labels. It also contains a world-space grid shader that works in URP and the Built-in Render Pipeline.
+
+The package also includes animation helpers for Humanoid rigs: distance matching, stride warping, foot locking and foot-phase sync.
 
 ## License
 
-[MIT License](LICENSE.md) · Copyright (c) 2026 Zong
+[MIT](LICENSE.md) © 2026 Zong
