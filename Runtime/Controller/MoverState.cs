@@ -109,6 +109,9 @@ namespace Universal3C.Controller
         /// <summary>角色的位置（脚底）。碰撞工具在它上面扫描、滑动；驱动的人每帧开头从角色读、结束写回角色，外面看角色本身的位置</summary>
         public Vector3 Position;
 
+        // 沿水平车头每前进一米升高多少。和水平朝向分开，转向、倒车和下落都能保留俯仰
+        public float CapsuleSlope;
+
         /// <summary>
         /// 上一帧模式想走的水平速度（米/秒，大小）。每个会水平移动的模式每帧都写，切模式时下一个模式接着用。
         /// 要惯性的模式下一帧取 min(实际水平速度, 它) 当加速的起点：

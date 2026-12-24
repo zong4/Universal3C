@@ -6,7 +6,7 @@ namespace Universal3C.Controller
     /// <summary>
     /// 移动模式和 Transition 能用的全部东西：这一步的输入（Input）、状态（State、Internal、各模式的 ModeData）和碰撞工具（Collision）。
     /// 模式和 Transition 只通过它工作，不知道驱动的人，也不直接动角色的 Transform。
-    /// 下面几个方法是对碰撞工具的包装：在 Internal.Position 上扫描、滑动、找地面、查碰到的 Trigger
+    /// 下面几个方法是对碰撞工具的包装：在 Internal.Position 上扫描、滑动、找地面、试转、查碰到的 Trigger
     /// </summary>
     public class MoverContext
     {
@@ -23,6 +23,7 @@ namespace Universal3C.Controller
         public Component ReleasedFrom { get => Internal.ReleasedFrom; set => Internal.ReleasedFrom = value; }
         public float ReattachDelay { get => Internal.ReattachDelay; set => Internal.ReattachDelay = value; }
         public MoverCollision Collision { get; }
+        internal Vector3 CapsuleForward => State.Facing + Vector3.up * Internal.CapsuleSlope;
 
         // 模式数量少，连续存放，预测复制时无需逐模式分配子字典。
         private readonly List<(MovementMode mode, System.Type type, ModeData data)> _modeData = new();
@@ -69,17 +70,21 @@ namespace Universal3C.Controller
 
         /// <summary>在地面上扫描 + 滑动（站不上去的面压平成垂直于地面的墙），移动 Internal.Position。返回有没有碰到东西</summary>
         public bool MoveAndSlideGrounded(Vector3 delta, float slopeLimit, Vector3 groundNormal, float stepHeight) =>
-            Collision.MoveAndSlideGrounded(ref Internal.Position, delta, slopeLimit, groundNormal, stepHeight, State.Facing);
+            Collision.MoveAndSlideGrounded(ref Internal.Position, delta, slopeLimit, groundNormal, stepHeight, CapsuleForward);
 
         /// <summary>在空中扫描 + 滑动（不能被推高），移动 Internal.Position。support 是被什么托住（没碰到东西是 0）。返回有没有碰到东西</summary>
         public bool MoveAndSlideAirborne(Vector3 delta, out Vector3 support) =>
-            Collision.MoveAndSlideAirborne(ref Internal.Position, delta, out support, State.Facing);
+            Collision.MoveAndSlideAirborne(ref Internal.Position, delta, out support, CapsuleForward);
+
+        /// <summary>能不能原地转到水平朝向 facing（俯仰不变）：没有新增或加深穿透就能。只检查，不写朝向</summary>
+        public bool CanTurn(Vector3 facing) =>
+            Collision.CanRotate(Internal.Position, CapsuleForward, facing + Vector3.up * Internal.CapsuleSlope);
 
         /// <summary>胶囊现在碰到的 Trigger 里属于 T 的（T 在 Trigger 的物体或者它的上级上），没有返回 null</summary>
-        public T FindTrigger<T>() where T : Component => Collision.FindTrigger<T>(Internal.Position, State.Facing);
+        public T FindTrigger<T>() where T : Component => Collision.FindTrigger<T>(Internal.Position, CapsuleForward);
 
         /// <summary>往下找支撑，找到就贴过去（移动 Internal.Position）</summary>
         public bool FindSupport(float distance, float slopeLimit, out Vector3 supportNormal) =>
-            Collision.FindSupport(ref Internal.Position, distance, slopeLimit, out supportNormal, State.Facing);
+            Collision.FindSupport(ref Internal.Position, distance, slopeLimit, out supportNormal, CapsuleForward);
     }
 }

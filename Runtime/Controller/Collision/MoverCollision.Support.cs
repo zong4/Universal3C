@@ -27,7 +27,76 @@ namespace Universal3C.Controller
         // 判断两个面能不能把角色夹住时，法线的 y 在 ±它以内都当成竖直的墙（浮点误差可能让竖直的墙算出 -0.0001）
         private const float VerticalWallTolerance = 0.01f;
 
+        /// <summary>同一次贴地检查的起点和三组向下扫描结果。距离从原始球心算起，未命中时 collider 为空</summary>
+        public struct SupportSweeps
+        {
+            /// <summary>贴地前的前后球心</summary>
+            public Vector3 Front, Rear;
+            /// <summary>整胶囊和两端球各自的扫描距离，包含碰撞间隙</summary>
+            public float Reach, EndReach;
+            /// <summary>整胶囊第一次竖直扫描和两端球的命中，沿陡面滑动或调整姿态后不覆盖</summary>
+            public RaycastHit WholeHit, FrontHit, RearHit;
+            /// <summary>两端给出的俯仰是否可用。为假时保持上一次姿态</summary>
+            public bool PitchApplied;
+
+            /// <summary>前球命中时的球心</summary>
+            public readonly Vector3 FrontCenter => Front + Vector3.down * FrontHit.distance;
+
+            /// <summary>后球命中时的球心</summary>
+            public readonly Vector3 RearCenter => Rear + Vector3.down * RearHit.distance;
+        }
+
         // ---------------- 对外的方法 ----------------
+
+        // 先按原姿态找支撑。两球只负责定俯仰，任何一步失败都保留原本的贴地结果
+        internal bool FindVehicleSupport(ref Vector3 position, Vector3 facing, ref float slope, float distance,
+            float slopeLimit, out Vector3 supportNormal, out SupportSweeps sweeps)
+        {
+            sweeps = default;
+            if (_capsule.direction != 2 || _capsule.height <= 2f * _capsule.radius)
+            {
+                slope = 0f;
+                return FindSupport(ref position, distance, slopeLimit, out supportNormal, facing);
+            }
+
+            Quaternion rotation = RotationFor(facing + Vector3.up * slope);
+            GetCapsulePoints(position, rotation, out sweeps.Rear, out sweeps.Front);
+            bool grounded = FindSupport(ref position, rotation, distance, slopeLimit, out supportNormal, out sweeps.WholeHit);
+
+            // 一端刚够到坡时，另一端还差原来的高度差和坡面落差。只延长测角用的球扫，不延长贴地距离
+            Vector3 span = sweeps.Front - sweeps.Rear;
+            float run = VectorMath.Horizontal(span).magnitude;
+            float limit = slopeLimit * Mathf.Deg2Rad;
+            float maxRise = run * Mathf.Tan(limit);
+            sweeps.Reach = distance + SupportReachMargin + SkinWidth;
+            sweeps.EndReach = grounded ? Mathf.Max(sweeps.Reach,
+                sweeps.WholeHit.distance + Mathf.Abs(span.y) + maxRise + SupportReachMargin) : sweeps.Reach;
+            sweeps.FrontHit = SweepEndDown(sweeps.Front, sweeps.EndReach);
+            sweeps.RearHit = SweepEndDown(sweeps.Rear, sweeps.EndReach);
+            if (!grounded || !IsWalkable(sweeps.WholeHit.normal, slopeLimit) || run < Tolerance.Length ||
+                !IsWalkable(sweeps.FrontHit.normal, slopeLimit) || !IsWalkable(sweeps.RearHit.normal, slopeLimit))
+                return grounded;
+
+            // 用命中后的绝对球心高差，起点已经有俯仰。两级平台相差太远时不把它们连成陡坡
+            float rise = span.y + (sweeps.RearHit.distance - sweeps.FrontHit.distance);
+            if (Mathf.Abs(rise) > maxRise + SupportReachMargin)
+                return true;
+
+            // 平地或匀坡上，第一次扫描已经是最终姿态。间隙偏小时仍需修正高度
+            if (Mathf.Abs(rise - span.y) < Tolerance.Length && sweeps.WholeHit.distance >= SkinWidth - Tolerance.Length)
+            {
+                sweeps.PitchApplied = true;
+                return true;
+            }
+            float targetSlope = Mathf.Clamp(rise, -maxRise, maxRise) / run;
+            Quaternion target = RotationFor(facing + Vector3.up * targetSlope);
+            Vector3 newSpan = target * Vector3.forward * (_capsule.height - 2f * _capsule.radius);
+            float lift = (newSpan - span).magnitude * 0.5f / Mathf.Cos(limit);
+            sweeps.PitchApplied = TryAlignToGround(ref position, rotation, target, lift, slopeLimit, ref supportNormal);
+            if (sweeps.PitchApplied)
+                slope = targetSlope;
+            return true;
+        }
 
         /// <summary>法线和竖直方向的夹角不超过 slopeLimit，就是能站的支撑。法线是 0（没有支撑）时不能站</summary>
         public static bool IsWalkable(Vector3 normal, float slopeLimit) =>
@@ -52,14 +121,15 @@ namespace Universal3C.Controller
         /// 走的是扫描过的路，不会穿模。只往下找，不会往上抬（离地面比 skinWidth 近时就留在原地）
         /// </summary>
         public bool FindSupport(ref Vector3 position, float distance, float slopeLimit, out Vector3 supportNormal, Vector3 facing = default) =>
-            FindSupport(ref position, RotationFor(facing), distance, slopeLimit, out supportNormal);
+            FindSupport(ref position, RotationFor(facing), distance, slopeLimit, out supportNormal, out _);
 
-        private bool FindSupport(ref Vector3 position, Quaternion rotation, float distance, float slopeLimit, out Vector3 supportNormal)
+        private bool FindSupport(ref Vector3 position, Quaternion rotation, float distance, float slopeLimit,
+            out Vector3 supportNormal, out RaycastHit firstHit)
         {
             // 多扫一点浮点余量。
             // 斜坡上的竖直间隙是 skinWidth / cos(坡度)（45° 时约 1.4 倍），比 distance + skinWidth 小，不用另外补
             Vector3 probe = position;
-            supportNormal = SlideDown(ref probe, rotation, distance + SupportReachMargin, slopeLimit);
+            supportNormal = SlideDown(ref probe, rotation, distance + SupportReachMargin, slopeLimit, out firstHit);
             if (!IsWalkable(supportNormal, slopeLimit))
             {
                 supportNormal = Vector3.up;
@@ -84,6 +154,34 @@ namespace Universal3C.Controller
 
         // ---------------- 内部 ----------------
 
+        // 坡顶可能托住胶囊中段。按端点位移能引起的最大高度变化上下复查，避免起点陷地，
+        // 也不再向下找一整段贴地距离。通过碰撞检查后才一起更新位置和支撑
+        private bool TryAlignToGround(ref Vector3 position, Quaternion rotation, Quaternion target, float lift,
+            float slopeLimit, ref Vector3 supportNormal)
+        {
+            if (!CastCapsule(position + Vector3.up * lift, target, Vector3.down,
+                    2f * lift + SkinWidth + SupportReachMargin, out RaycastHit hit) || !IsWalkable(hit.normal, slopeLimit))
+                return false;
+            Vector3 corrected = position + Vector3.up * (lift + SkinWidth - hit.distance);
+            if (!CanChangePose(position, rotation, corrected, target))
+                return false;
+
+            position = corrected;
+            supportNormal = hit.normal;
+            return true;
+        }
+
+        // 与胶囊扫描一样先回退，再把命中距离换回原起点
+        private RaycastHit SweepEndDown(Vector3 center, float reach)
+        {
+            float back = SkinWidth;
+            if (!Trace.Sphere(center + Vector3.up * back, _capsule.radius, Vector3.down, reach + back,
+                    collisionMask, SelfFilter, out RaycastHit hit))
+                return default;
+            hit.distance -= back;
+            return hit;
+        }
+
         // 找支撑专用的往下滑（不用通用的扫描 + 滑动）：预算是竖直深度 depth，不是路程。
         // 通用的那个预算是路程，碰到站不上去的面（比如走出台阶边时下半球碰到棱角）把剩下的位移投影到面上，
         // 竖直只剩 sin²φ，路程用完还没碰到下面一级（贴地距离比台阶高一点也走不下去）。这里：
@@ -92,8 +190,9 @@ namespace Universal3C.Controller
         // - 站不住的面：沿它往下最陡的方向接着滑（ProjectOnPlane(down, n)，只往下、不会往上，不用防推高）；
         //   这个方向又钻进上一个面（被两个面夹住、交线站不住）就沿交线往下
         // 返回支撑法线（没碰到能站的就是最朝上的那个，或者 0），position 停在最后的位置（找不到时调用的人不用它）
-        private Vector3 SlideDown(ref Vector3 position, Quaternion rotation, float depth, float slopeLimit)
+        private Vector3 SlideDown(ref Vector3 position, Quaternion rotation, float depth, float slopeLimit, out RaycastHit firstHit)
         {
+            firstHit = default;
             Vector3 support = Vector3.zero;
             Vector3 prevRaw = Vector3.zero;
             Vector3 dir = Vector3.down;
@@ -106,6 +205,8 @@ namespace Universal3C.Controller
                     break;
                 if (!SweepAndAdvance(ref position, rotation, dir, depthLeft / downRate, out float travel, out RaycastHit hit))
                     break;   // 深度用完都没碰到东西
+                if (i == 0)
+                    firstHit = hit;
                 depthLeft -= travel * downRate;
 
                 Vector3 raw = hit.normal;

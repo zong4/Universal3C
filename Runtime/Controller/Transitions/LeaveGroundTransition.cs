@@ -7,5 +7,7 @@ namespace Universal3C.Controller
     public class LeaveGroundTransition : MovementTransition<GroundedMode, FallingMode>
     {
         public override bool Evaluate(MoverContext ctx) => !ctx.State.IsGrounded;
+
+        public override void OnTrigger(MoverContext ctx) => ctx.Internal.VerticalSpeed = From.TakeoffVerticalSpeed(ctx);
     }
 }

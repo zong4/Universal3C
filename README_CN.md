@@ -66,7 +66,7 @@ https://github.com/zong4/Universal3C.git
 
 1. **角色**。新建一个空物体，不旋转、缩放为 1。挂上 `Mover`、`DeviceInputSource`、`LocomotionMode` 和 `FallingMode`，再把 `DeviceInputSource` 拖到 Mover 的 **Input Source**。
    - 建一个直接子物体 `Collision`，局部位置为零、缩放为 1。挂上 `CapsuleCollider`，拖到 Mover 的 **Capsule**。角色用 Y 轴，Center Y 设为高度的一半。沿车身横放用 Z 轴，Center Y 设为半径。
-   - 模型放在另一个子物体上。根物体只移动，胶囊按移动朝向水平旋转，模型单独转向。
+   - 模型放在另一个子物体上。根物体只移动，胶囊跟随水平朝向，模型单独转向。载具模式下，Z 轴胶囊还会绕自身中心随坡面俯仰。
 2. **过渡**：在移动状态机窗口里连线：Locomotion → Falling 用 `LeaveGroundTransition` 和 `JumpTransition`，Falling → Locomotion 用 `LandTransition`。
 3. **镜头**：
    1. 给相机挂 `CameraDirector`，**Target** 设为角色。

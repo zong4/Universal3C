@@ -33,7 +33,7 @@ namespace Universal3C.Controller
         [Tooltip("手动驱动时跳过 Update，由调用方提交 Step。")]
         [SerializeField] private bool manualUpdate;
 
-        [Tooltip("独立子物体上的胶囊，局部位置为零。Y 轴竖放，Z 轴横放，初始朝向取这个子物体的前方")]
+        [Tooltip("独立子物体上的胶囊，初始局部位置为零，只设水平朝向。Y 轴竖放，Z 轴横放")]
         [SerializeField] private CapsuleCollider capsule;
 
         [Tooltip("碰撞参数和共用的碰撞工具")]
@@ -76,6 +76,10 @@ namespace Universal3C.Controller
 
         /// <summary>跟随移动朝向旋转的胶囊，和模型各自独立</summary>
         public CapsuleCollider Capsule => capsule;
+
+        /// <summary>当前载具模式的贴地扫描，供模型侧倾和调试绘制使用。其他模式返回空结果</summary>
+        public MoverCollision.SupportSweeps SupportSweeps =>
+            CurrentMode is VehicleModeBase vehicle ? vehicle.GetSupportSweeps(_context) : default;
 
         /// <summary>共用的碰撞工具：扫描 + 滑动、找地面、推出重叠</summary>
         public MoverCollision Collision => collision;
@@ -167,6 +171,7 @@ namespace Universal3C.Controller
         {
             Init();
             _internal.Position = position;
+            _internal.CapsuleSlope = 0f;
             _internal.VerticalSpeed = 0f;
             _state.Velocity = Vector3.zero;
             _internal.MoveSpeed = 0f;
@@ -208,8 +213,10 @@ namespace Universal3C.Controller
         private void ApplyPose()
         {
             transform.position = _internal.Position;
-            if (_context != null)
-                capsule.transform.rotation = collision.RotationFor(_state.Facing);
+            if (_context == null)
+                return;
+            Quaternion rotation = collision.RotationFor(_context.CapsuleForward);
+            capsule.transform.SetPositionAndRotation(collision.ColliderPosition(_internal.Position, rotation), rotation);
         }
 
         /// <summary>
@@ -220,7 +227,7 @@ namespace Universal3C.Controller
         private void Simulate(MoverInput input, float dt)
         {
             _context.Input = input;   // 这一步的输入，模式和 Transition 从 ctx.Input 读
-            collision.Depenetrate(ref _internal.Position, _state.Facing);
+            collision.Depenetrate(ref _internal.Position, _context.CapsuleForward);
             MovementMode mode = _stateMachine.Evaluate(_context, CurrentMode, _raiseTriggered);
             _state.HasMoveIntent = input.Move.sqrMagnitude > 1e-8f;   // 模式替玩家走完动作时会改成真
             // 速度从切换之后的位置开始量：进模式时放位置（贴地、挂到线上）不是走出来的，算进速度会冒出一帧假的高速

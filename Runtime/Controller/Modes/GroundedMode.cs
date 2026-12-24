@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Universal3C.Controller
 {
     /// <summary>
-    /// 在地面上移动的模式的基类：贴着斜面走、滑墙、贴地都在这里，子类只决定"这一帧水平走多少"（HorizontalMove）。
+    /// 在地面上移动的模式的基类：贴着斜面走、滑墙、贴地都在这里，子类决定水平位移，也可以定制贴地。
     /// - 惯性的起点也在这里算好传给子类：上一帧实际的水平速度，不超过上一帧想走的速度（见 CarriedHorizontalVelocity）
     /// - 位移沿着地面的斜面：水平位移不变，补上让它贴着斜面的竖直分量（上坡往上、下坡往下）
     /// - 碰到站不上去的面（比 slopeLimit 陡）：不高于 stepHeight 的先试着迈上去；迈不上去当成垂直于地面的墙
@@ -61,6 +61,9 @@ namespace Universal3C.Controller
             FindSupport(ctx, snap);
         }
 
+        /// <summary>离开地面时带到空中的竖直速度（米/秒），往上是正。默认 0：贴着坡走的高度变化不算惯性，走出边缘直接往下落</summary>
+        public virtual float TakeoffVerticalSpeed(MoverContext ctx) => 0f;
+
         /// <summary>
         /// 这一帧想走的水平位移（米）。carried 是惯性的起点（上一帧实际的水平速度，不超过上一帧想走的速度）。
         /// 要写回 ctx.Internal.MoveSpeed（这一帧想走的水平速度）；可以顺便更新状态里自己用的量（比如朝向）。
@@ -68,10 +71,8 @@ namespace Universal3C.Controller
         /// </summary>
         protected abstract Vector3 HorizontalMove(MoverContext ctx, Vector3 carried, float dt);
 
-        // ---------------- 内部 ----------------
-
-        // 贴地：往下找支撑（能站的面，或者被两个面夹住），找到就贴过去。写地面状态
-        private void FindSupport(MoverContext ctx, float distance)
+        /// <summary>进入模式和移动后往下找支撑，找到就贴过去。写地面状态</summary>
+        protected virtual void FindSupport(MoverContext ctx, float distance)
         {
             ctx.State.IsGrounded = ctx.FindSupport(distance, slopeLimit, out Vector3 supportNormal);
             ctx.State.GroundNormal = supportNormal;

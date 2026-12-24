@@ -6,11 +6,11 @@ namespace Universal3C.Controller
 {
     /// <summary>
     /// 各个移动模式共用的碰撞工具：扫描、扫描 + 滑动、找支撑、推出重叠、查碰到的 Trigger。
-    /// 碰撞只用 PhysX 做"沿某个方向扫胶囊，碰到了什么"，滑动和贴地的规则都在这里。
+    /// PhysX 负责扫描和重叠查询，滑动和贴地的规则都在这里。
     ///
     /// 普通的类（[Serializable]），作为驱动者的一个字段存在，参数在它的 Inspector 里。
     /// 初始化时拿到角色的胶囊（Init），用来知道胶囊的尺寸、扫描时跳过自己。
-    /// 不直接移动角色：按传入的位置和朝向计算。两种胶囊都跟随 facing 水平旋转，省略时用场景中的朝向。
+    /// 不直接移动角色：按传入的位置和朝向计算。横放的胶囊还使用朝向的竖直分量计算俯仰，省略时用场景中的朝向。
     /// 真实移动和预测共用碰撞工具，所以不能把某一次模拟的朝向存在这里。
     ///
     /// 按职责分在几个 partial 文件里：这里是参数、初始化、推出重叠、查 Trigger、底层扫描；另外是扫描 + 滑动、支撑、迈台阶
@@ -39,6 +39,8 @@ namespace Universal3C.Controller
         /// </summary>
         public float SkinWidth => _capsule != null ? _capsule.radius * SkinWidthRatio : 0f;
 
+        internal float CapsuleHeight => _capsule.height;
+
         // ---------------- 运行时状态 ----------------
 
         private CapsuleCollider _capsule;
@@ -56,9 +58,31 @@ namespace Universal3C.Controller
             if (t.localPosition != Vector3.zero)
                 Debug.LogError("胶囊子物体的局部位置要为零，请用 CapsuleCollider 的 Center 设置偏移", capsule);
             if (t.up != Vector3.up)
-                Debug.LogError("胶囊子物体只能绕世界 Y 轴旋转", capsule);
+                Debug.LogError("胶囊子物体初始只设水平朝向，俯仰由地面支撑决定", capsule);
             if ((t.lossyScale - Vector3.one).sqrMagnitude > Tolerance.ScaleSqr)
                 Debug.LogError("胶囊子物体的世界缩放要为 1，尺寸请改 CapsuleCollider 的参数", capsule);
+        }
+
+        /// <summary>
+        /// 原地转到目标朝向没有新增或加深穿透就返回 true。允许从已有的重叠中转出来。
+        /// 只检查转完的姿态，不扫描中间的圆弧
+        /// </summary>
+        public bool CanRotate(Vector3 position, Vector3 facing, Vector3 targetFacing) =>
+            CanChangePose(position, RotationFor(facing), position, RotationFor(targetFacing));
+
+        private bool CanChangePose(Vector3 position, Quaternion rotation, Vector3 targetPosition, Quaternion target)
+        {
+            GetCapsulePoints(targetPosition, target, out Vector3 p0, out Vector3 p1);
+            int count = Trace.OverlapCapsule(p0, p1, _capsule.radius, collisionMask, SelfFilter, _overlaps);
+            for (int i = 0; i < count; i++)
+            {
+                Collider other = _overlaps[i];
+                if (!TryPenetration(targetPosition, target, other, out _, out float depth) || depth <= 0f)
+                    continue;
+                if (!TryPenetration(position, rotation, other, out _, out float previous) || depth > previous)
+                    return false;
+            }
+            return true;
         }
 
         /// <summary>如果胶囊和别的碰撞体重叠，把它推出来。每帧模拟开始时调用</summary>
@@ -70,8 +94,7 @@ namespace Universal3C.Controller
             for (int i = 0; i < count; i++)
             {
                 Collider other = _overlaps[i];
-                if (Physics.ComputePenetration(_capsule, position, rotation,
-                        other, other.transform.position, other.transform.rotation, out Vector3 dir, out float depth))
+                if (TryPenetration(position, rotation, other, out Vector3 dir, out float depth))
                 {
                     position += dir * depth;
                     if (depth > DeepPushWarning && Time.realtimeSinceStartup >= _nextDeepPushWarning)
@@ -120,6 +143,11 @@ namespace Universal3C.Controller
         // 所有查询都跳过角色自己的胶囊；扫描时一开始就重叠的也跳过（陷进去的交给推出重叠）
         private TraceFilter SelfFilter => new TraceFilter { IgnoreCollider = _capsule, SkipInitialOverlap = true };
 
+        // 用模拟中的位置和朝向计算穿透，查询时不改场景里的胶囊
+        private bool TryPenetration(Vector3 position, Quaternion rotation, Collider other, out Vector3 dir, out float depth) =>
+            Physics.ComputePenetration(_capsule, ColliderPosition(position, rotation), rotation, other, other.transform.position, other.transform.rotation,
+                out dir, out depth);
+
         // 从 position 沿 dir 扫胶囊，返回最近的、不是自己的碰撞。hit.distance 是从 position 算起的距离，
         // 贴着的表面是 0 左右（可能略小于 0）。
         //
@@ -136,19 +164,42 @@ namespace Universal3C.Controller
             return true;
         }
 
-        // 扫描、推出重叠、写回场景用同一个水平旋转，坡度不改变胶囊轴
+        // 竖直胶囊只跟随水平朝向，横向胶囊跟随俯仰，两者都不侧倾
         internal Quaternion RotationFor(Vector3 facing)
         {
-            Vector3 forward = VectorMath.Horizontal(facing);
-            if (VectorMath.IsNearlyZero(forward))
-                forward = VectorMath.Horizontal(_capsule.transform.forward);
-            return VectorMath.IsNearlyZero(forward) ? Quaternion.identity : Quaternion.LookRotation(forward);
+            Vector3 horizontal = VectorMath.Horizontal(facing);
+            if (VectorMath.IsNearlyZero(horizontal))
+            {
+                facing = _capsule.transform.forward;
+                horizontal = VectorMath.Horizontal(facing);
+                if (VectorMath.IsNearlyZero(horizontal))
+                    return Quaternion.identity;
+            }
+            return Quaternion.LookRotation(_capsule.direction == 2 ? facing : horizontal);
         }
 
-        // 中心偏移和胶囊轴都在局部坐标里，转向时一起转
+        // 中心偏移只随水平转向。俯仰绕胶囊中心转，否则中心离根越高，抬头时车身越往后跑
+        private Vector3 CenterOffset(Quaternion rotation)
+        {
+            Vector3 offset = _capsule.center;
+            if (offset.x == 0f && offset.z == 0f)
+                return offset;
+            if (_capsule.direction != 2)
+                return rotation * offset;
+            return Quaternion.LookRotation(VectorMath.Horizontal(rotation * Vector3.forward)) * offset;
+        }
+
+        // 实体碰撞体和穿透查询的原点。抵消局部中心随俯仰产生的位移，与扫描的球心对齐
+        internal Vector3 ColliderPosition(Vector3 position, Quaternion rotation)
+        {
+            if (_capsule.direction != 2)
+                return position;
+            return position + (CenterOffset(rotation) - rotation * _capsule.center);
+        }
+
         private void GetCapsulePoints(Vector3 position, Quaternion rotation, out Vector3 p0, out Vector3 p1)
         {
-            Vector3 center = position + rotation * _capsule.center;
+            Vector3 center = position + CenterOffset(rotation);
             float half = Mathf.Max(0f, _capsule.height * 0.5f - _capsule.radius);
             Vector3 axis = _capsule.direction == 2 ? Vector3.forward : Vector3.up;
             Vector3 offset = rotation * axis * half;

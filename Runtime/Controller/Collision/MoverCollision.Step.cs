@@ -66,7 +66,7 @@ namespace Universal3C.Controller
             p += dir * forward;
 
             // 往下找支撑
-            if (!FindSupport(ref p, rotation, up, rules.SlopeLimit, out _))
+            if (!FindSupport(ref p, rotation, up, rules.SlopeLimit, out _, out _))
                 return false;
             float rise = p.y - position.y;
             if (rise <= Tolerance.Length || rise > stepHeight)

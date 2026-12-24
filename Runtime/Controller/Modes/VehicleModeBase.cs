@@ -5,7 +5,7 @@ namespace Universal3C.Controller
 {
     /// <summary>
     /// 载具（坦克这类只能沿车头方向前进、后退的车）的基类：用角色的那套"扫描 + 滑动"开车（UE 用 CharacterMovementComponent 做载具的思路），不用物理车轮。
-    /// 贴斜面、滑墙、贴地都在地面基类里，这里只算"这一帧水平走多少"：
+    /// 贴地时让横向胶囊随坡面俯仰，控制和惯性仍按水平车头计算：
     /// - 只能沿车身朝向前进、后退，不能横着走；车身按 turnSpeed 转
     /// - 有惯性：这一帧的速度从惯性起点（上一帧实际的水平速度，不超过上一帧想走的速度，见 GroundedMode）在车头方向上的分量开始，
     ///   按加速度 / 刹车减速度往目标速度变。撞墙停下以后速度自然没了，贴着墙滑时也自然变慢，迈台阶那一帧多走的不算；
@@ -14,6 +14,15 @@ namespace Universal3C.Controller
     /// </summary>
     public abstract class VehicleModeBase : GroundedMode
     {
+        // ---------------- 类型和常量 ----------------
+
+        private sealed class Data : ModeData
+        {
+            public MoverCollision.SupportSweeps Sweeps;
+            public Vector3 PlaneNormal, PlanePosition;
+            public Vector3 TakeoffNormal = Vector3.up;
+        }
+
         // ---------------- 参数 ----------------
 
         [Tooltip("最高前进速度（米/秒）")]
@@ -47,7 +56,13 @@ namespace Universal3C.Controller
 
             // 油门（-1～1）和这一帧转多少度
             Controls(ctx, facing, dt, out float throttle, out float turn);
-            facing = Quaternion.AngleAxis(turn, Vector3.up) * facing;
+            // 先试转向。被挡住只取消这次转向，油门和惯性仍沿实际车头方向计算
+            if (turn != 0f)
+            {
+                Vector3 turned = Quaternion.AngleAxis(turn, Vector3.up) * facing;
+                if (ctx.CanTurn(turned))
+                    facing = turned;
+            }
             state.Facing = facing;
 
             // 惯性：从惯性起点（车头方向上的分量）往目标速度变
@@ -60,6 +75,37 @@ namespace Universal3C.Controller
 
             return facing * (speed * dt);
         }
+
+        protected sealed override void FindSupport(MoverContext ctx, float distance)
+        {
+            Data data = ctx.GetData<Data>(this);
+            ctx.State.IsGrounded = ctx.Collision.FindVehicleSupport(ref ctx.Internal.Position, ctx.State.Facing,
+                ref ctx.Internal.CapsuleSlope, distance, SlopeLimit, out ctx.State.GroundNormal, out data.Sweeps);
+            if (!ctx.State.IsGrounded)
+                return;
+
+            // 球绕过坡沿时法线会逐渐转向下坡。只给离地速度保留最近一个车长内两端一致的坡面
+            ref readonly var sweeps = ref data.Sweeps;
+            if (sweeps.PitchApplied && (sweeps.FrontHit.normal - sweeps.RearHit.normal).sqrMagnitude <= Tolerance.ParallelSqr)
+            {
+                data.PlaneNormal = sweeps.FrontHit.normal;
+                data.PlanePosition = ctx.Position;
+            }
+            else if (data.PlaneNormal != Vector3.zero)
+            {
+                float length = ctx.Collision.CapsuleHeight;
+                if ((ctx.Position - data.PlanePosition).sqrMagnitude > length * length)
+                    data.PlaneNormal = Vector3.zero;
+            }
+
+            data.TakeoffNormal = data.PlaneNormal != Vector3.zero ? data.PlaneNormal : ctx.State.GroundNormal;
+        }
+
+        // 切换时上一帧的实际位移已写回。水平速度与下落模式一致，不把贴地或俯仰修正算进竖直速度
+        public sealed override float TakeoffVerticalSpeed(MoverContext ctx) =>
+            VectorMath.AlongSurface(CarriedHorizontalVelocity(ctx), ctx.GetData<Data>(this).TakeoffNormal).y;
+
+        internal MoverCollision.SupportSweeps GetSupportSweeps(MoverContext ctx) => ctx.GetData<Data>(this).Sweeps;
 
         /// <summary>操控：这一帧的油门（-1～1，负数是倒车）和车身转多少度（正数往右转）。facing 是现在的车头方向（水平单位向量）</summary>
         protected abstract void Controls(MoverContext ctx, Vector3 facing, float dt, out float throttle, out float turn);
