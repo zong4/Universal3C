@@ -69,17 +69,17 @@ namespace Universal3C.Controller
 
         /// <summary>在地面上扫描 + 滑动（站不上去的面压平成垂直于地面的墙），移动 Internal.Position。返回有没有碰到东西</summary>
         public bool MoveAndSlideGrounded(Vector3 delta, float slopeLimit, Vector3 groundNormal, float stepHeight) =>
-            Collision.MoveAndSlideGrounded(ref Internal.Position, delta, slopeLimit, groundNormal, stepHeight);
+            Collision.MoveAndSlideGrounded(ref Internal.Position, delta, slopeLimit, groundNormal, stepHeight, State.Facing);
 
         /// <summary>在空中扫描 + 滑动（不能被推高），移动 Internal.Position。support 是被什么托住（没碰到东西是 0）。返回有没有碰到东西</summary>
         public bool MoveAndSlideAirborne(Vector3 delta, out Vector3 support) =>
-            Collision.MoveAndSlideAirborne(ref Internal.Position, delta, out support);
+            Collision.MoveAndSlideAirborne(ref Internal.Position, delta, out support, State.Facing);
 
         /// <summary>胶囊现在碰到的 Trigger 里属于 T 的（T 在 Trigger 的物体或者它的上级上），没有返回 null</summary>
-        public T FindTrigger<T>() where T : Component => Collision.FindTrigger<T>(Internal.Position);
+        public T FindTrigger<T>() where T : Component => Collision.FindTrigger<T>(Internal.Position, State.Facing);
 
         /// <summary>往下找支撑，找到就贴过去（移动 Internal.Position）</summary>
         public bool FindSupport(float distance, float slopeLimit, out Vector3 supportNormal) =>
-            Collision.FindSupport(ref Internal.Position, distance, slopeLimit, out supportNormal);
+            Collision.FindSupport(ref Internal.Position, distance, slopeLimit, out supportNormal, State.Facing);
     }
 }

@@ -64,7 +64,9 @@ The built-in `DeviceInputSource` reads the legacy Input Manager. To use it, set 
 
 ## Quick start
 
-1. **Character.** Create an empty object with no rotation and a scale of 1. Add `Mover`, `DeviceInputSource`, `LocomotionMode` and `FallingMode`, then drag `DeviceInputSource` into the Mover's **Input Source**. Put the model on a child object. To turn the character, rotate the child, not the Mover's object.
+1. **Character.** Create an empty object with no rotation and a scale of 1. Add `Mover`, `DeviceInputSource`, `LocomotionMode` and `FallingMode`, then drag `DeviceInputSource` into the Mover's **Input Source**.
+   - Create a direct child named `Collision` with zero local position and unit scale. Add a `CapsuleCollider` and assign it to the Mover's **Capsule**. For an upright character, use Y-Axis and set Center Y to half the height. For a horizontal vehicle capsule, use Z-Axis and set Center Y to the radius.
+   - Put the model on a separate child. The root only translates. The capsule follows the movement state's heading, and the model turns independently.
 2. **Transitions.** In the movement graph, connect Locomotion → Falling with `LeaveGroundTransition` and `JumpTransition`, and Falling → Locomotion with `LandTransition`.
 3. **Camera.**
    1. Add `CameraDirector` to the camera and set **Target** to the character.

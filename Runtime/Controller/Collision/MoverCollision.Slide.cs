@@ -53,16 +53,16 @@ namespace Universal3C.Controller
         /// - 被夹在倾斜的沟里时 groundNormal 是交线算的，压平后的两面墙和沟平行；按竖直方向压的话
         ///   两面墙不和沟平行（像漏斗），斜着推会卡住（实测：只有正对着沟走才走得动）
         /// </summary>
-        public bool MoveAndSlideGrounded(ref Vector3 position, Vector3 delta, float slopeLimit, Vector3 groundNormal, float stepHeight) =>
-            MoveAndSlide(ref position, delta, SlideRules.Grounded(slopeLimit, groundNormal, stepHeight), out _);
+        public bool MoveAndSlideGrounded(ref Vector3 position, Vector3 delta, float slopeLimit, Vector3 groundNormal, float stepHeight, Vector3 facing = default) =>
+            MoveAndSlide(ref position, RotationFor(facing), delta, SlideRules.Grounded(slopeLimit, groundNormal, stepHeight), out _);
 
         /// <summary>
         /// 在空中的扫描 + 滑动（UE 的 HandleSlopeBoosting）：沿碰到的面滑，但升高不能超过原来位移给的高度，
         /// 不管这个面能不能站。返回有没有碰到东西。
         /// support 是这次滑动里被什么托住（支撑法线，没碰到东西是 0）：能不能落地由落地判断按自己的 slopeLimit 决定
         /// </summary>
-        public bool MoveAndSlideAirborne(ref Vector3 position, Vector3 delta, out Vector3 support) =>
-            MoveAndSlide(ref position, delta, SlideRules.Airborne, out support);
+        public bool MoveAndSlideAirborne(ref Vector3 position, Vector3 delta, out Vector3 support, Vector3 facing = default) =>
+            MoveAndSlide(ref position, RotationFor(facing), delta, SlideRules.Airborne, out support);
 
         // ---------------- 内部 ----------------
 
@@ -70,7 +70,7 @@ namespace Universal3C.Controller
         // 剩下的位移投影到碰到的表面上继续扫，最多 maxSlides 次。
         // 被两个面夹住时沿它们的交线滑（UE 的 TwoWallAdjust）。
         // support：这次滑动里被什么托住（每次碰到东西都记，留最朝上的），没碰到东西是 0
-        private bool MoveAndSlide(ref Vector3 position, Vector3 delta, SlideRules rules, out Vector3 support)
+        private bool MoveAndSlide(ref Vector3 position, Quaternion rotation, Vector3 delta, SlideRules rules, out Vector3 support)
         {
             support = Vector3.zero;
             bool hitAnything = false;
@@ -92,7 +92,7 @@ namespace Universal3C.Controller
                 }
                 Vector3 dir = remaining / distance;
 
-                if (!SweepAndAdvance(ref position, dir, distance, out float travel, out RaycastHit hit))
+                if (!SweepAndAdvance(ref position, rotation, dir, distance, out float travel, out RaycastHit hit))
                     break;
 
                 hitAnything = true;
@@ -103,7 +103,7 @@ namespace Universal3C.Controller
                 UpdateSupport(ref support, raw, prevRaw);
                 prevRaw = raw;
                 // 地面上碰到站不上去的面：先试着迈上去，迈上去了这一帧就走完了（剩下的位移在迈的时候已经走掉）
-                if (rules.StepHeight > 0f && !IsWalkable(raw, rules.SlopeLimit) && TryStepUp(ref position, remaining, hit, rules))
+                if (rules.StepHeight > 0f && !IsWalkable(raw, rules.SlopeLimit) && TryStepUp(ref position, rotation, remaining, hit, rules))
                     break;
 
                 Vector3 normal = raw;
@@ -154,9 +154,9 @@ namespace Universal3C.Controller
 
         // 扫描 + 滑动的一步（滑动和找支撑共用）：沿 dir 扫 length 米（多扫 skinWidth，悬着的间隙），
         // 碰到就停在离表面 skinWidth 的地方，返回 true，travel 是实际走了多远；没碰到就走完 length，返回 false
-        private bool SweepAndAdvance(ref Vector3 position, Vector3 dir, float length, out float travel, out RaycastHit hit)
+        private bool SweepAndAdvance(ref Vector3 position, Quaternion rotation, Vector3 dir, float length, out float travel, out RaycastHit hit)
         {
-            if (!CastCapsule(position, dir, length + SkinWidth, out hit))
+            if (!CastCapsule(position, rotation, dir, length + SkinWidth, out hit))
             {
                 position += dir * length;
                 travel = length;

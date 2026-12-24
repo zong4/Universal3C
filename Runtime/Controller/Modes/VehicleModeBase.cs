@@ -11,7 +11,6 @@ namespace Universal3C.Controller
     ///   按加速度 / 刹车减速度往目标速度变。撞墙停下以后速度自然没了，贴着墙滑时也自然变慢，迈台阶那一帧多走的不算；
     ///   不同操控之间切换时也不停车
     /// 子类只决定操控（Controls：油门、这一帧转多少度）。
-    /// 碰撞还是竖直的胶囊（和 UE CMC 一样）
     /// </summary>
     public abstract class VehicleModeBase : GroundedMode
     {

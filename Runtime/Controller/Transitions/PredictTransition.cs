@@ -143,7 +143,7 @@ namespace Universal3C.Controller
             float t = maxTime;
             float horizontal = Mathf.Max(VectorMath.Horizontal(ctx.State.Velocity).magnitude, From.AirSpeed);
             float reach = horizontal * t + Mathf.Abs(ctx.Internal.VerticalSpeed) * t + 0.5f * From.Gravity * t * t + ReachMargin;
-            return ctx.Collision.HasTriggerNear(ctx.Internal.Position, reach);
+            return ctx.Collision.HasTriggerNear(ctx.Internal.Position, reach, ctx.State.Facing);
         }
     }
 }

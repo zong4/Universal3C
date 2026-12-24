@@ -18,7 +18,6 @@ namespace Universal3C.Controller
     ///
     /// 加一种移动方式 = 写一个模式子类挂上去，再用 Transition 把它和别的模式连起来
     /// </summary>
-    [RequireComponent(typeof(CapsuleCollider))]
     [DisallowMultipleComponent]
     [AddComponentMenu("Universal3C/Controller/Mover")]
     public class Mover : MonoBehaviour
@@ -33,6 +32,9 @@ namespace Universal3C.Controller
 
         [Tooltip("手动驱动时跳过 Update，由调用方提交 Step。")]
         [SerializeField] private bool manualUpdate;
+
+        [Tooltip("独立子物体上的胶囊，局部位置为零。Y 轴竖放，Z 轴横放，初始朝向取这个子物体的前方")]
+        [SerializeField] private CapsuleCollider capsule;
 
         [Tooltip("碰撞参数和共用的碰撞工具")]
         [SerializeField] private MoverCollision collision = new MoverCollision();
@@ -71,6 +73,9 @@ namespace Universal3C.Controller
 
         /// <summary>OnTrigger 之后、旧模式 Exit 之前通知。连切时每条通知的两端以事件参数为准，CurrentMode 在本步结束才更新。</summary>
         public event System.Action<MovementTransition> TransitionTriggered;
+
+        /// <summary>跟随移动朝向旋转的胶囊，和模型各自独立</summary>
+        public CapsuleCollider Capsule => capsule;
 
         /// <summary>共用的碰撞工具：扫描 + 滑动、找地面、推出重叠</summary>
         public MoverCollision Collision => collision;
@@ -149,7 +154,7 @@ namespace Universal3C.Controller
             // 从 Transform 读位置（编辑器里拖动、传送也能接上），模拟一帧，再写回去
             _internal.Position = transform.position;
             Simulate(cmd, dt);
-            transform.position = _internal.Position;
+            ApplyPose();
         }
 
         /// <summary>
@@ -167,7 +172,7 @@ namespace Universal3C.Controller
             _internal.MoveSpeed = 0f;
             if (CurrentMode != null)
                 CurrentMode.OnTeleport(_context);
-            transform.position = _internal.Position;
+            ApplyPose();
         }
 
         // ---------------- 内部 ----------------
@@ -177,7 +182,13 @@ namespace Universal3C.Controller
             if (_initialized)
                 return;
             _initialized = true;
-            collision.Init(GetComponent<CapsuleCollider>());
+            if (capsule == null || capsule.transform.parent != transform)
+            {
+                Debug.LogError("请把 Mover 的 Capsule 指向独立的直接子物体上的 CapsuleCollider", this);
+                return;
+            }
+            collision.Init(capsule);
+            _state.Facing = VectorMath.HorizontalDirection(capsule.transform.forward);
             _internal.Position = transform.position;
             _context = new MoverContext(_state, _internal, collision);
             _raiseTriggered = t => TransitionTriggered?.Invoke(t);
@@ -190,7 +201,15 @@ namespace Universal3C.Controller
             CurrentMode.Enter(_context);
             // Enter 可能挪了位置（贴地），写回 Transform：
             // 不然第一帧 Step 开头从 Transform 读位置，贴地的结果就被盖掉了
+            ApplyPose();
+        }
+
+        // 只有真实模拟写回场景。根只移动，胶囊转向和模型的表现互不影响
+        private void ApplyPose()
+        {
             transform.position = _internal.Position;
+            if (_context != null)
+                capsule.transform.rotation = collision.RotationFor(_state.Facing);
         }
 
         /// <summary>
@@ -201,7 +220,7 @@ namespace Universal3C.Controller
         private void Simulate(MoverInput input, float dt)
         {
             _context.Input = input;   // 这一步的输入，模式和 Transition 从 ctx.Input 读
-            collision.Depenetrate(ref _internal.Position);
+            collision.Depenetrate(ref _internal.Position, _state.Facing);
             MovementMode mode = _stateMachine.Evaluate(_context, CurrentMode, _raiseTriggered);
             _state.HasMoveIntent = input.Move.sqrMagnitude > 1e-8f;   // 模式替玩家走完动作时会改成真
             // 速度从切换之后的位置开始量：进模式时放位置（贴地、挂到线上）不是走出来的，算进速度会冒出一帧假的高速

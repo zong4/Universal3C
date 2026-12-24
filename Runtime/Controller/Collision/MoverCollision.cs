@@ -10,8 +10,8 @@ namespace Universal3C.Controller
     ///
     /// 普通的类（[Serializable]），作为驱动者的一个字段存在，参数在它的 Inspector 里。
     /// 初始化时拿到角色的胶囊（Init），用来知道胶囊的尺寸、扫描时跳过自己。
-    /// 不直接移动角色：所有方法都在传进来的位置上计算（ref position），由调用的人决定把结果用在哪里
-    /// （真实的状态，或者轨迹预测时拷贝出来的状态）。
+    /// 不直接移动角色：按传入的位置和朝向计算。两种胶囊都跟随 facing 水平旋转，省略时用场景中的朝向。
+    /// 真实移动和预测共用碰撞工具，所以不能把某一次模拟的朝向存在这里。
     ///
     /// 按职责分在几个 partial 文件里：这里是参数、初始化、推出重叠、查 Trigger、底层扫描；另外是扫描 + 滑动、支撑、迈台阶
     /// </summary>
@@ -37,7 +37,7 @@ namespace Universal3C.Controller
         /// 和碰到的表面保持的距离（米），固定是胶囊半径的 10%，不单独调。每次扫描都从表面外面开始，防止陷进去。角色会悬空这么高。
         /// 要等 Init 拿到胶囊以后才有值
         /// </summary>
-        public float SkinWidth => _capsule.radius * SkinWidthRatio;
+        public float SkinWidth => _capsule != null ? _capsule.radius * SkinWidthRatio : 0f;
 
         // ---------------- 运行时状态 ----------------
 
@@ -50,25 +50,27 @@ namespace Universal3C.Controller
         public void Init(CapsuleCollider capsule)
         {
             _capsule = capsule;
-            // 碰撞代码假设胶囊竖直放、根物体不旋转不缩放（算球心、推出重叠都这样算），不满足的话会算错
             Transform t = capsule.transform;
-            if (capsule.direction != 1)
-                Debug.LogError("Mover 的 CapsuleCollider 要竖直放（Direction = Y-Axis），碰撞代码按竖直的胶囊算", capsule);
-            if (t.rotation != Quaternion.identity)
-                Debug.LogError("Mover 所在的物体不能旋转（转向请转模型子物体），碰撞代码按不旋转的胶囊算", capsule);
+            if (capsule.direction != 1 && capsule.direction != 2)
+                Debug.LogError("Mover 的 CapsuleCollider 只支持 Y-Axis（竖直）或 Z-Axis（沿朝向横放）", capsule);
+            if (t.localPosition != Vector3.zero)
+                Debug.LogError("胶囊子物体的局部位置要为零，请用 CapsuleCollider 的 Center 设置偏移", capsule);
+            if (t.up != Vector3.up)
+                Debug.LogError("胶囊子物体只能绕世界 Y 轴旋转", capsule);
             if ((t.lossyScale - Vector3.one).sqrMagnitude > Tolerance.ScaleSqr)
-                Debug.LogError("Mover 所在的物体不能缩放（尺寸请改 CapsuleCollider 的参数），碰撞代码不考虑缩放", capsule);
+                Debug.LogError("胶囊子物体的世界缩放要为 1，尺寸请改 CapsuleCollider 的参数", capsule);
         }
 
         /// <summary>如果胶囊和别的碰撞体重叠，把它推出来。每帧模拟开始时调用</summary>
-        public void Depenetrate(ref Vector3 position)
+        public void Depenetrate(ref Vector3 position, Vector3 facing = default)
         {
-            GetCapsulePoints(position, out Vector3 p0, out Vector3 p1);
+            Quaternion rotation = RotationFor(facing);
+            GetCapsulePoints(position, rotation, out Vector3 p0, out Vector3 p1);
             int count = Trace.OverlapCapsule(p0, p1, _capsule.radius, collisionMask, SelfFilter, _overlaps);
             for (int i = 0; i < count; i++)
             {
                 Collider other = _overlaps[i];
-                if (Physics.ComputePenetration(_capsule, position, Quaternion.identity,
+                if (Physics.ComputePenetration(_capsule, position, rotation,
                         other, other.transform.position, other.transform.rotation, out Vector3 dir, out float depth))
                 {
                     position += dir * depth;
@@ -86,9 +88,9 @@ namespace Universal3C.Controller
         /// 角色在 position 时，胶囊碰到的 Trigger 里属于 T 的（T 在 Trigger 的物体或者它的上级上）。碰到好几个时返回第一个，没有返回 null。
         /// 按一个时刻的位置查，不扫描：一帧里穿过去的查不到
         /// </summary>
-        public T FindTrigger<T>(Vector3 position) where T : Component
+        public T FindTrigger<T>(Vector3 position, Vector3 facing = default) where T : Component
         {
-            GetCapsulePoints(position, out Vector3 p0, out Vector3 p1);
+            GetCapsulePoints(position, RotationFor(facing), out Vector3 p0, out Vector3 p1);
             int count = Trace.OverlapCapsuleTriggers(p0, p1, _capsule.radius, collisionMask, SelfFilter, _overlaps);
             for (int i = 0; i < count; i++)
             {
@@ -103,9 +105,9 @@ namespace Universal3C.Controller
         /// 胶囊在 position、往外放大 reach 米以后，有没有碰到任何 Trigger（不管属于谁）。
         /// 给开销大的检查（轨迹预测）先粗筛：附近一个 Trigger 都没有，就不用往后模拟了
         /// </summary>
-        public bool HasTriggerNear(Vector3 position, float reach)
+        public bool HasTriggerNear(Vector3 position, float reach, Vector3 facing = default)
         {
-            GetCapsulePoints(position, out Vector3 p0, out Vector3 p1);
+            GetCapsulePoints(position, RotationFor(facing), out Vector3 p0, out Vector3 p1);
             return Trace.OverlapCapsuleTriggers(p0, p1, _capsule.radius + Mathf.Max(0f, reach), collisionMask, SelfFilter, _overlaps) > 0;
         }
 
@@ -124,9 +126,9 @@ namespace Universal3C.Controller
         // 回退扫描：起点先往回退 skinWidth 再扫。PhysX 的扫描如果一开始就碰着东西（比如正好贴在地上），
         // 返回的距离是 0、法线没用；往回退一点，贴着的表面就能被正常扫到。
         // 退了以后距离还是 0 的，才是真的陷进去了，交给推出重叠处理
-        private bool CastCapsule(Vector3 position, Vector3 dir, float distance, out RaycastHit closest)
+        private bool CastCapsule(Vector3 position, Quaternion rotation, Vector3 dir, float distance, out RaycastHit closest)
         {
-            GetCapsulePoints(position, out Vector3 p0, out Vector3 p1);
+            GetCapsulePoints(position, rotation, out Vector3 p0, out Vector3 p1);
             Vector3 back = dir * SkinWidth;
             if (!Trace.Capsule(p0 - back, p1 - back, _capsule.radius, dir, distance + SkinWidth, collisionMask, SelfFilter, out closest))
                 return false;
@@ -134,13 +136,24 @@ namespace Universal3C.Controller
             return true;
         }
 
-        // 角色在 position 时，胶囊上下两个半球的球心（胶囊竖直放，不考虑旋转和缩放）
-        private void GetCapsulePoints(Vector3 position, out Vector3 bottom, out Vector3 top)
+        // 扫描、推出重叠、写回场景用同一个水平旋转，坡度不改变胶囊轴
+        internal Quaternion RotationFor(Vector3 facing)
         {
-            Vector3 center = position + _capsule.center;
+            Vector3 forward = VectorMath.Horizontal(facing);
+            if (VectorMath.IsNearlyZero(forward))
+                forward = VectorMath.Horizontal(_capsule.transform.forward);
+            return VectorMath.IsNearlyZero(forward) ? Quaternion.identity : Quaternion.LookRotation(forward);
+        }
+
+        // 中心偏移和胶囊轴都在局部坐标里，转向时一起转
+        private void GetCapsulePoints(Vector3 position, Quaternion rotation, out Vector3 p0, out Vector3 p1)
+        {
+            Vector3 center = position + rotation * _capsule.center;
             float half = Mathf.Max(0f, _capsule.height * 0.5f - _capsule.radius);
-            bottom = center - Vector3.up * half;
-            top = center + Vector3.up * half;
+            Vector3 axis = _capsule.direction == 2 ? Vector3.forward : Vector3.up;
+            Vector3 offset = rotation * axis * half;
+            p0 = center - offset;
+            p1 = center + offset;
         }
 
         // 法线去掉竖直分量（压平成竖直的墙）。本身是水平的就原样返回

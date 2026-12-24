@@ -34,7 +34,7 @@ namespace Universal3C.Controller
             normal != Vector3.zero && Vector3.Angle(normal, Vector3.up) <= slopeLimit;
 
         /// <summary>
-        /// 棱角上能站住的高度：r(1 − cos slopeLimit)。胶囊的下半球碰到棱角时，接触法线从棱角指向球心，
+        /// 棱角上能站住的高度：r(1 − cos slopeLimit)。胶囊底部碰到棱角时，接触法线从棱角指向胶囊轴上最近的点，
         /// 棱角比脚底高 h 时法线和竖直的夹角 φ 满足 h = r(1 − cos φ)。h 不超过这个值，法线就算能站：
         /// 这么高的坎不用迈台阶也能走上去；跳跃时差这么多也能站上平台；站在平台边缘时最多比平台面低这么多
         /// </summary>
@@ -51,12 +51,15 @@ namespace Universal3C.Controller
         /// - 走出台阶边：先碰到棱角，绕着棱角往外、往下滑，落到下面一级上（不比 distance 深才算）
         /// 走的是扫描过的路，不会穿模。只往下找，不会往上抬（离地面比 skinWidth 近时就留在原地）
         /// </summary>
-        public bool FindSupport(ref Vector3 position, float distance, float slopeLimit, out Vector3 supportNormal)
+        public bool FindSupport(ref Vector3 position, float distance, float slopeLimit, out Vector3 supportNormal, Vector3 facing = default) =>
+            FindSupport(ref position, RotationFor(facing), distance, slopeLimit, out supportNormal);
+
+        private bool FindSupport(ref Vector3 position, Quaternion rotation, float distance, float slopeLimit, out Vector3 supportNormal)
         {
             // 多扫一点浮点余量。
             // 斜坡上的竖直间隙是 skinWidth / cos(坡度)（45° 时约 1.4 倍），比 distance + skinWidth 小，不用另外补
             Vector3 probe = position;
-            supportNormal = SlideDown(ref probe, distance + SupportReachMargin, slopeLimit);
+            supportNormal = SlideDown(ref probe, rotation, distance + SupportReachMargin, slopeLimit);
             if (!IsWalkable(supportNormal, slopeLimit))
             {
                 supportNormal = Vector3.up;
@@ -89,7 +92,7 @@ namespace Universal3C.Controller
         // - 站不住的面：沿它往下最陡的方向接着滑（ProjectOnPlane(down, n)，只往下、不会往上，不用防推高）；
         //   这个方向又钻进上一个面（被两个面夹住、交线站不住）就沿交线往下
         // 返回支撑法线（没碰到能站的就是最朝上的那个，或者 0），position 停在最后的位置（找不到时调用的人不用它）
-        private Vector3 SlideDown(ref Vector3 position, float depth, float slopeLimit)
+        private Vector3 SlideDown(ref Vector3 position, Quaternion rotation, float depth, float slopeLimit)
         {
             Vector3 support = Vector3.zero;
             Vector3 prevRaw = Vector3.zero;
@@ -101,7 +104,7 @@ namespace Universal3C.Controller
                 float downRate = -dir.y;   // 沿 dir 走 1 米往下多少
                 if (depthLeft < Tolerance.Length || downRate < Tolerance.Parallel)
                     break;
-                if (!SweepAndAdvance(ref position, dir, depthLeft / downRate, out float travel, out RaycastHit hit))
+                if (!SweepAndAdvance(ref position, rotation, dir, depthLeft / downRate, out float travel, out RaycastHit hit))
                     break;   // 深度用完都没碰到东西
                 depthLeft -= travel * downRate;
 

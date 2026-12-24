@@ -20,14 +20,14 @@ namespace Universal3C.Controller
         // 2. 往上扫 stepHeight（头顶碰到东西就只抬到那里），要抬过碰撞点
         // 3. 在抬高的位置往前扫，不滑：走不完就失败（前面还是墙）。
         //    走多远：这一帧剩下的水平位移，和"走到落脚时接触法线能站"的距离，取大的。
-        //    胶囊的下半球站在棱角上时，接触法线从棱角指向球心，胶囊轴离棱角的水平距离超过 r·sin(slopeLimit) 法线就太斜，
+        //    胶囊站在棱角上时，接触法线从棱角指向胶囊轴上最近的点，水平距离超过 r·sin(slopeLimit) 法线就太斜，
         //    往下找支撑会从棱角上滑回去。这个距离垂直于台阶边量，斜着走按夹角折算成沿走的方向要走多远；
         //    夹角超过 MaxStepApproachAngle（几乎顺着边走）不迈。代价是迈上去的那一帧可能比这一帧的位移多走几厘米（斜着走更多）。
         //    假设台阶边就在碰撞点的水平位置：立面竖直、或者碰在棱角上时成立；立面是斜的（比 slopeLimit 陡但不竖直）、
         //    又比半径高时，真正的棱角更靠前，算出来偏少，可能迈不上去
         // 4. 往下找支撑（FindSupport），最多回落刚才抬高的量：要找到能站的支撑，而且比原来高、升高不超过 stepHeight
         //    （找不到能站的就失败：台阶顶是陡坡、下面是空的。UE 下面空着也让迈，然后掉下去，这里保守一点）
-        private bool TryStepUp(ref Vector3 position, Vector3 remaining, RaycastHit hit, SlideRules rules)
+        private bool TryStepUp(ref Vector3 position, Quaternion rotation, Vector3 remaining, RaycastHit hit, SlideRules rules)
         {
             float stepHeight = rules.StepHeight;
             float hitHeight = hit.point.y - position.y;   // 碰撞点比胶囊底部高多少
@@ -45,27 +45,28 @@ namespace Universal3C.Controller
 
             // 往前要走多远：胶囊轴到台阶边的垂直距离要缩到 r·sin(slopeLimit) 以内（见上面第 3 条），
             // 沿 dir 走 s，垂直距离缩短 s·approachCos，所以斜着走要多走 1 / approachCos 倍
-            Vector3 axis = position + _capsule.center;
-            float toEdge = Vector3.Dot(VectorMath.Horizontal(hit.point - axis), into);
+            // 横放时从靠台阶的那一端量，竖直时两端的水平距离相等
+            GetCapsulePoints(position, rotation, out Vector3 p0, out Vector3 p1);
+            float toEdge = Mathf.Min(Vector3.Dot(hit.point - p0, into), Vector3.Dot(hit.point - p1, into));
             float edgeReach = (toEdge - _capsule.radius * Mathf.Sin(rules.SlopeLimit * Mathf.Deg2Rad) + StepEdgeMargin) / approachCos;
             float forward = Mathf.Max(VectorMath.Horizontal(remaining).magnitude, edgeReach);
 
             // 往上
             Vector3 p = position;
             float up = stepHeight;
-            if (CastCapsule(p, Vector3.up, up + SkinWidth, out RaycastHit ceiling))
+            if (CastCapsule(p, rotation, Vector3.up, up + SkinWidth, out RaycastHit ceiling))
                 up = Mathf.Max(0f, ceiling.distance - SkinWidth);
             if (up <= hitHeight)
                 return false;   // 头顶太低，抬不过碰撞点
             p += Vector3.up * up;
 
             // 往前（不滑）
-            if (CastCapsule(p, dir, forward + SkinWidth, out RaycastHit front) && front.distance - SkinWidth < forward)
+            if (CastCapsule(p, rotation, dir, forward + SkinWidth, out RaycastHit front) && front.distance - SkinWidth < forward)
                 return false;
             p += dir * forward;
 
             // 往下找支撑
-            if (!FindSupport(ref p, up, rules.SlopeLimit, out _))
+            if (!FindSupport(ref p, rotation, up, rules.SlopeLimit, out _))
                 return false;
             float rise = p.y - position.y;
             if (rise <= Tolerance.Length || rise > stepHeight)
