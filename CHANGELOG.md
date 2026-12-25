@@ -9,7 +9,7 @@ All notable changes to this package are documented here. The format follows [Kee
 - **Vehicles**:
   - Horizontal (Z-axis) capsules. In vehicle modes the capsule pitches with the slope.
   - Turning in place is checked first and cancelled if it would push the capsule into an obstacle.
-  - Leaving the ground keeps the vertical speed of the slope.
+  - Leaving the ground keeps the vertical speed of the slope. With `Gravity` ground follow, gravity already reduces that speed while the vehicle follows a crest, so a slow vehicle does not hop at the edge.
   - **Ground Follow** on the vehicle modes. `FixedDistance` (default) snaps to any ground within reach. `Gravity` lets go when the ground drops away faster than free fall, so a fast vehicle takes off from a ramp.
   - **Air Level Speed** on `FallingMode` levels a pitched capsule in the air. Upright capsules are not affected.
 

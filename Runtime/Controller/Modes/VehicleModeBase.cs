@@ -35,6 +35,8 @@ namespace Universal3C.Controller
             public MoverCollision.SupportSweeps Sweeps;
             public Vector3 PlaneNormal, PlanePosition;
             public Vector3 TakeoffNormal = Vector3.up;
+            // 贴着地面走时的竖直速度。地面只能往上托，所以每帧最多被重力减掉 g·dt，不会一下子跟着弯降下去
+            public float VerticalSpeed;
         }
 
         // ---------------- 参数 ----------------
@@ -64,9 +66,18 @@ namespace Universal3C.Controller
 
         // ---------------- 对外的方法 ----------------
 
+        public override void Enter(MoverContext ctx)
+        {
+            base.Enter(ctx);
+            ctx.GetData<Data>(this).VerticalSpeed = SpeedAlong(CarriedHorizontalVelocity(ctx), ctx.State.GroundNormal);
+        }
+
         protected sealed override Vector3 HorizontalMove(MoverContext ctx, Vector3 carried, float dt)
         {
             MoverState state = ctx.State;
+            Data data = ctx.GetData<Data>(this);
+            data.VerticalSpeed = Mathf.Max(SpeedAlong(carried, state.GroundNormal), data.VerticalSpeed - ctx.Gravity * dt);
+
             Vector3 facing = VectorMath.HorizontalDirection(state.Facing);
             if (VectorMath.IsNearlyZero(facing))
                 facing = Vector3.forward;
@@ -91,7 +102,6 @@ namespace Universal3C.Controller
             ctx.Internal.MoveSpeed = Mathf.Abs(speed);   // 别的模式（下落）接着用
 
             // 停着时不限：原地转身时地面也可能变低，不该离地
-            Data data = ctx.GetData<Data>(this);
             data.Reversing = speed < 0f;
             data.MaxDrop = groundFollow == GroundFollow.Gravity && speed != 0f
                 ? 0.5f * ctx.Gravity * dt * dt + DropMargin
@@ -126,12 +136,24 @@ namespace Universal3C.Controller
         }
 
         // 切换时上一帧的实际位移已写回。水平速度与下落模式一致，不把贴地或俯仰修正算进竖直速度
-        public sealed override float TakeoffVerticalSpeed(MoverContext ctx) =>
-            VectorMath.AlongSurface(CarriedHorizontalVelocity(ctx), ctx.GetData<Data>(this).TakeoffNormal).y;
+        public sealed override float TakeoffVerticalSpeed(MoverContext ctx)
+        {
+            Data data = ctx.GetData<Data>(this);
+            float speed = SpeedAlong(CarriedHorizontalVelocity(ctx), data.TakeoffNormal);
+            // 按重力贴地时，离地前可能已经顺着弯走了一段，还按弯之前的坡面算会往上蹦。
+            // 坡面的速度仍是上限：压过矮坎时会短暂沿很陡的方向往上走，不能照着弹起来
+            return groundFollow == GroundFollow.Gravity ? Mathf.Min(speed, data.VerticalSpeed) : speed;
+        }
 
         internal MoverCollision.SupportSweeps GetSupportSweeps(MoverContext ctx) => ctx.GetData<Data>(this).Sweeps;
 
         /// <summary>操控：这一帧的油门（-1～1，负数是倒车）和车身转多少度（正数往右转）。facing 是现在的车头方向（水平单位向量）</summary>
         protected abstract void Controls(MoverContext ctx, Vector3 facing, float dt, out float throttle, out float turn);
+
+        // ---------------- 内部 ----------------
+
+        // 以这个水平速度沿坡面走，竖直速度是多少
+        private static float SpeedAlong(Vector3 horizontalVelocity, Vector3 normal) =>
+            VectorMath.AlongSurface(horizontalVelocity, normal).y;
     }
 }
