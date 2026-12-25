@@ -10,10 +10,13 @@ All notable changes to this package are documented here. The format follows [Kee
   - Horizontal (Z-axis) capsules. In vehicle modes the capsule pitches with the slope.
   - Turning in place is checked first and cancelled if it would push the capsule into an obstacle.
   - Leaving the ground keeps the vertical speed of the slope.
+  - **Ground Follow** on the vehicle modes. `FixedDistance` (default) snaps to any ground within reach. `Gravity` lets go when the ground drops away faster than free fall, so a fast vehicle takes off from a ramp.
+  - **Air Level Speed** on `FallingMode` levels a pitched capsule in the air. Upright capsules are not affected.
 
 ### Changed
 
 - **Breaking**: `Mover` no longer uses a `CapsuleCollider` on its own object. Put the collider on a direct child and assign it to **Capsule**.
+- **Breaking**: gravity moved from `FallingMode` to `Mover`. Values other than the default 20 must be set again on the Mover. `FallingMode.Gravity` is removed; modes and transitions read `ctx.Gravity`.
 - **Breaking**: `Mover.ManualUpdate` is no longer shown in the Inspector. Set it from code in `Awake`.
 - The rewind window shows "—" on the animation track when no Animator is assigned.
 

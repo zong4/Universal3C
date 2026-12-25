@@ -38,6 +38,8 @@ namespace Universal3C.Controller
             public RaycastHit WholeHit, FrontHit, RearHit;
             /// <summary>两端给出的俯仰是否可用。为假时保持上一次姿态</summary>
             public bool PitchApplied;
+            /// <summary>贴住地面要往下降多少，和最多允许降多少（不限时是正无穷）。超过就离地</summary>
+            public float Drop, MaxDrop;
 
             /// <summary>前球命中时的球心</summary>
             public readonly Vector3 FrontCenter => Front + Vector3.down * FrontHit.distance;
@@ -48,54 +50,38 @@ namespace Universal3C.Controller
 
         // ---------------- 对外的方法 ----------------
 
-        // 先按原姿态找支撑。两球只负责定俯仰，任何一步失败都保留原本的贴地结果
+        // 先按原姿态贴地，再按前后球对齐俯仰。贴住要降得比 maxDrop 还多就不贴，位置和俯仰都留在贴地之前，当成离地
         internal bool FindVehicleSupport(ref Vector3 position, Vector3 facing, ref float slope, float distance,
-            float slopeLimit, out Vector3 supportNormal, out SupportSweeps sweeps)
+            float slopeLimit, float maxDrop, bool reversing, out Vector3 supportNormal, out SupportSweeps sweeps)
         {
-            sweeps = default;
-            if (_capsule.direction != 2 || _capsule.height <= 2f * _capsule.radius)
-            {
+            bool canPitch = _capsule.direction == 2 && _capsule.height > 2f * _capsule.radius;
+            if (!canPitch)
                 slope = 0f;
-                return FindSupport(ref position, distance, slopeLimit, out supportNormal, facing);
-            }
+            Vector3 startPosition = position;
+            float startSlope = slope;
 
+            sweeps = new SupportSweeps { MaxDrop = maxDrop };
             Quaternion rotation = RotationFor(facing + Vector3.up * slope);
             GetCapsulePoints(position, rotation, out sweeps.Rear, out sweeps.Front);
             bool grounded = FindSupport(ref position, rotation, distance, slopeLimit, out supportNormal, out sweeps.WholeHit);
+            sweeps.Drop = startPosition.y - position.y;
+            if (canPitch)
+                AlignPitch(ref position, facing, ref slope, rotation, distance, slopeLimit, grounded, ref supportNormal, ref sweeps);
+            if (!grounded)
+                return false;
 
-            // 一端刚够到坡时，另一端还差原来的高度差和坡面落差。只延长测角用的球扫，不延长贴地距离
-            Vector3 span = sweeps.Front - sweeps.Rear;
-            float run = VectorMath.Horizontal(span).magnitude;
-            float limit = slopeLimit * Mathf.Deg2Rad;
-            float maxRise = run * Mathf.Tan(limit);
-            sweeps.Reach = distance + SupportReachMargin + SkinWidth;
-            sweeps.EndReach = grounded ? Mathf.Max(sweeps.Reach,
-                sweeps.WholeHit.distance + Mathf.Abs(span.y) + maxRise + SupportReachMargin) : sweeps.Reach;
-            sweeps.FrontHit = SweepEndDown(sweeps.Front, sweeps.EndReach);
-            sweeps.RearHit = SweepEndDown(sweeps.Rear, sweeps.EndReach);
-            if (!grounded || !IsWalkable(sweeps.WholeHit.normal, slopeLimit) || run < Tolerance.Length ||
-                !IsWalkable(sweeps.FrontHit.normal, slopeLimit) || !IsWalkable(sweeps.RearHit.normal, slopeLimit))
-                return grounded;
-
-            // 用命中后的绝对球心高差，起点已经有俯仰。两级平台相差太远时不把它们连成陡坡
-            float rise = span.y + (sweeps.RearHit.distance - sweeps.FrontHit.distance);
-            if (Mathf.Abs(rise) > maxRise + SupportReachMargin)
+            // 过坡顶时胶囊按旧姿态几乎一直碰得到坡面，车是被俯仰拉下去的，所以俯仰带来的下降也要算。
+            // 只算把行进方向的前端往下压的：上坡脚车头抬起时中心也会降，算进去会误离地
+            if (reversing ? slope > startSlope : slope < startSlope)
+                sweeps.Drop = Mathf.Max(sweeps.Drop, startPosition.y - position.y);
+            if (sweeps.Drop <= maxDrop)
                 return true;
 
-            // 平地或匀坡上，第一次扫描已经是最终姿态。间隙偏小时仍需修正高度
-            if (Mathf.Abs(rise - span.y) < Tolerance.Length && sweeps.WholeHit.distance >= SkinWidth - Tolerance.Length)
-            {
-                sweeps.PitchApplied = true;
-                return true;
-            }
-            float targetSlope = Mathf.Clamp(rise, -maxRise, maxRise) / run;
-            Quaternion target = RotationFor(facing + Vector3.up * targetSlope);
-            Vector3 newSpan = target * Vector3.forward * (_capsule.height - 2f * _capsule.radius);
-            float lift = (newSpan - span).magnitude * 0.5f / Mathf.Cos(limit);
-            sweeps.PitchApplied = TryAlignToGround(ref position, rotation, target, lift, slopeLimit, ref supportNormal);
-            if (sweeps.PitchApplied)
-                slope = targetSlope;
-            return true;
+            position = startPosition;
+            slope = startSlope;
+            supportNormal = Vector3.up;
+            sweeps.PitchApplied = false;
+            return false;
         }
 
         /// <summary>法线和竖直方向的夹角不超过 slopeLimit，就是能站的支撑。法线是 0（没有支撑）时不能站</summary>
@@ -153,6 +139,44 @@ namespace Universal3C.Controller
         }
 
         // ---------------- 内部 ----------------
+
+        // 按两球命中时的球心高差定俯仰，再用完整胶囊定高度。缺少任一端支撑、太陡或会撞到东西时，保留贴地的结果和原来的俯仰
+        private void AlignPitch(ref Vector3 position, Vector3 facing, ref float slope, Quaternion rotation, float distance,
+            float slopeLimit, bool grounded, ref Vector3 supportNormal, ref SupportSweeps sweeps)
+        {
+            // 一端刚够到坡时，另一端还差原来的高度差和坡面落差。只延长测角用的球扫，不延长贴地距离
+            Vector3 span = sweeps.Front - sweeps.Rear;
+            float run = VectorMath.Horizontal(span).magnitude;
+            float limit = slopeLimit * Mathf.Deg2Rad;
+            float maxRise = run * Mathf.Tan(limit);
+            sweeps.Reach = distance + SupportReachMargin + SkinWidth;
+            sweeps.EndReach = grounded ? Mathf.Max(sweeps.Reach,
+                sweeps.WholeHit.distance + Mathf.Abs(span.y) + maxRise + SupportReachMargin) : sweeps.Reach;
+            sweeps.FrontHit = SweepEndDown(sweeps.Front, sweeps.EndReach);
+            sweeps.RearHit = SweepEndDown(sweeps.Rear, sweeps.EndReach);
+            if (!grounded || !IsWalkable(sweeps.WholeHit.normal, slopeLimit) || run < Tolerance.Length ||
+                !IsWalkable(sweeps.FrontHit.normal, slopeLimit) || !IsWalkable(sweeps.RearHit.normal, slopeLimit))
+                return;
+
+            // 用命中后的绝对球心高差，起点已经有俯仰。两级平台相差太远时不把它们连成陡坡
+            float rise = span.y + (sweeps.RearHit.distance - sweeps.FrontHit.distance);
+            if (Mathf.Abs(rise) > maxRise + SupportReachMargin)
+                return;
+
+            // 平地或匀坡上，第一次扫描已经是最终姿态。间隙偏小时仍需修正高度
+            if (Mathf.Abs(rise - span.y) < Tolerance.Length && sweeps.WholeHit.distance >= SkinWidth - Tolerance.Length)
+            {
+                sweeps.PitchApplied = true;
+                return;
+            }
+            float targetSlope = Mathf.Clamp(rise, -maxRise, maxRise) / run;
+            Quaternion target = RotationFor(facing + Vector3.up * targetSlope);
+            Vector3 newSpan = target * Vector3.forward * (_capsule.height - 2f * _capsule.radius);
+            float lift = (newSpan - span).magnitude * 0.5f / Mathf.Cos(limit);
+            sweeps.PitchApplied = TryAlignToGround(ref position, rotation, target, lift, slopeLimit, ref supportNormal);
+            if (sweeps.PitchApplied)
+                slope = targetSlope;
+        }
 
         // 坡顶可能托住胶囊中段。按端点位移能引起的最大高度变化上下复查，避免起点陷地，
         // 也不再向下找一整段贴地距离。通过碰撞检查后才一起更新位置和支撑

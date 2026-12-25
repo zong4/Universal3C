@@ -16,8 +16,22 @@ namespace Universal3C.Controller
     {
         // ---------------- 类型和常量 ----------------
 
+        /// <summary>贴地方式</summary>
+        public enum GroundFollow
+        {
+            FixedDistance,   // 固定距离：贴地距离内有地面就吸附过去，冲过坡沿、够不着地面了才离地
+            Gravity,         // 按重力：地面往下弯得比自由落体还快就离地，速度够快能从坡顶飞出去
+        }
+
+        // 按重力贴地时，允许比自由落体多降这么多（米）：扫描的误差。一帧本来就只降零点几到几毫米，
+        // 取大了帧率高时就飞不起来
+        private const float DropMargin = 2e-4f;
+
         private sealed class Data : ModeData
         {
+            // 这一帧贴地最多往下降多少、是不是在倒车。刚进这个模式时不限：落地一定要贴住
+            public float MaxDrop = float.PositiveInfinity;
+            public bool Reversing;
             public MoverCollision.SupportSweeps Sweeps;
             public Vector3 PlaneNormal, PlanePosition;
             public Vector3 TakeoffNormal = Vector3.up;
@@ -39,6 +53,9 @@ namespace Universal3C.Controller
 
         [Tooltip("车身转向速度（度/秒）")]
         [SerializeField, Min(0f)] private float turnSpeed = 60f;
+
+        [Tooltip("贴地方式。FixedDistance：贴地距离内有地面就吸附过去，冲过坡沿才离地。Gravity：地面往下弯得比自由落体还快就离地，能从坡顶飞出去。运行时可以随时改")]
+        [SerializeField] private GroundFollow groundFollow = GroundFollow.FixedDistance;
 
         // ---------------- 对外（属性、事件） ----------------
 
@@ -73,6 +90,13 @@ namespace Universal3C.Controller
             float speed = Mathf.MoveTowards(current, target, (speedingUp ? acceleration : braking) * dt);
             ctx.Internal.MoveSpeed = Mathf.Abs(speed);   // 别的模式（下落）接着用
 
+            // 停着时不限：原地转身时地面也可能变低，不该离地
+            Data data = ctx.GetData<Data>(this);
+            data.Reversing = speed < 0f;
+            data.MaxDrop = groundFollow == GroundFollow.Gravity && speed != 0f
+                ? 0.5f * ctx.Gravity * dt * dt + DropMargin
+                : float.PositiveInfinity;
+
             return facing * (speed * dt);
         }
 
@@ -80,7 +104,7 @@ namespace Universal3C.Controller
         {
             Data data = ctx.GetData<Data>(this);
             ctx.State.IsGrounded = ctx.Collision.FindVehicleSupport(ref ctx.Internal.Position, ctx.State.Facing,
-                ref ctx.Internal.CapsuleSlope, distance, SlopeLimit, out ctx.State.GroundNormal, out data.Sweeps);
+                ref ctx.Internal.CapsuleSlope, distance, SlopeLimit, data.MaxDrop, data.Reversing, out ctx.State.GroundNormal, out data.Sweeps);
             if (!ctx.State.IsGrounded)
                 return;
 

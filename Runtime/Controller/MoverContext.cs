@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Universal3C.Controller
 {
     /// <summary>
-    /// 移动模式和 Transition 能用的全部东西：这一步的输入（Input）、状态（State、Internal、各模式的 ModeData）和碰撞工具（Collision）。
+    /// 移动模式和 Transition 能用的全部东西：这一步的输入（Input）、重力（Gravity）、状态（State、Internal、各模式的 ModeData）和碰撞工具（Collision）。
     /// 模式和 Transition 只通过它工作，不知道驱动的人，也不直接动角色的 Transform。
     /// 下面几个方法是对碰撞工具的包装：在 Internal.Position 上扫描、滑动、找地面、试转、查碰到的 Trigger
     /// </summary>
@@ -12,6 +12,9 @@ namespace Universal3C.Controller
     {
         /// <summary>这一步的输入。驱动的人每一步开头写进来，模式和 Transition 从这里读</summary>
         public MoverInput Input { get; internal set; }
+
+        /// <summary>重力加速度（米/秒²，往下是正）。每一步开头写进来</summary>
+        public float Gravity { get; internal set; }
 
         public MoverState State { get; }
         internal MoverInternalState Internal { get; }
@@ -62,7 +65,7 @@ namespace Universal3C.Controller
         /// <summary>拷贝一份（所有状态都拷，碰撞工具共用）：轨迹预测时在拷贝上往后模拟，不动真实的状态</summary>
         public MoverContext Clone()
         {
-            var copy = new MoverContext(State.Clone(), Internal.Clone(), Collision) { Input = Input };
+            var copy = new MoverContext(State.Clone(), Internal.Clone(), Collision) { Input = Input, Gravity = Gravity };
             foreach (var entry in _modeData)
                 copy._modeData.Add((entry.mode, entry.type, entry.data.Clone()));
             return copy;

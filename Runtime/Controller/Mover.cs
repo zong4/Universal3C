@@ -33,6 +33,9 @@ namespace Universal3C.Controller
         [Tooltip("独立子物体上的胶囊，初始局部位置为零，只设水平朝向。Y 轴竖放，Z 轴横放")]
         [SerializeField] private CapsuleCollider capsule;
 
+        [Tooltip("重力加速度（米/秒²），所有模式共用：下落、起跳速度，和载具按重力贴地的判断")]
+        [SerializeField, Min(0f)] private float gravity = 20f;
+
         [Tooltip("碰撞参数和共用的碰撞工具")]
         [SerializeField] private MoverCollision collision = new MoverCollision();
 
@@ -224,6 +227,7 @@ namespace Universal3C.Controller
         private void Simulate(MoverInput input, float dt)
         {
             _context.Input = input;   // 这一步的输入，模式和 Transition 从 ctx.Input 读
+            _context.Gravity = gravity;
             collision.Depenetrate(ref _internal.Position, _context.CapsuleForward);
             MovementMode mode = _stateMachine.Evaluate(_context, CurrentMode, _raiseTriggered);
             _state.HasMoveIntent = input.Move.sqrMagnitude > 1e-8f;   // 模式替玩家走完动作时会改成真
