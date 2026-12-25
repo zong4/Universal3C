@@ -2,6 +2,21 @@
 
 All notable changes to this package are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Vehicles**:
+  - Horizontal (Z-axis) capsules. In vehicle modes the capsule pitches with the slope.
+  - Turning in place is checked first and cancelled if it would push the capsule into an obstacle.
+  - Leaving the ground keeps the vertical speed of the slope.
+
+### Changed
+
+- **Breaking**: `Mover` no longer uses a `CapsuleCollider` on its own object. Put the collider on a direct child and assign it to **Capsule**.
+- **Breaking**: `Mover.ManualUpdate` is no longer shown in the Inspector. Set it from code in `Awake`.
+- The rewind window shows "—" on the animation track when no Animator is assigned.
+
 ## [0.1.0-preview.1] - 2026-12-15
 
 First public preview for Unity 2022.3.

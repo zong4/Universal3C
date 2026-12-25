@@ -30,9 +30,6 @@ namespace Universal3C.Controller
         [Tooltip("从哪拿输入：玩家用 DeviceInputSource（读键盘、手柄），AI 用自己的 InputSource。为空就是零输入（照样模拟，在空中照样下落）")]
         [SerializeField] private InputSource inputSource;
 
-        [Tooltip("手动驱动时跳过 Update，由调用方提交 Step。")]
-        [SerializeField] private bool manualUpdate;
-
         [Tooltip("独立子物体上的胶囊，初始局部位置为零，只设水平朝向。Y 轴竖放，Z 轴横放")]
         [SerializeField] private CapsuleCollider capsule;
 
@@ -54,8 +51,8 @@ namespace Universal3C.Controller
         /// <summary>自动驱动的输入源（可能为空）</summary>
         public InputSource InputSource => inputSource;
 
-        /// <summary>开启后由调用方在镜头 LateUpdate 之前调用 Step，自动 Update 不再采样或模拟。</summary>
-        public bool ManualUpdate { get => manualUpdate; set => manualUpdate = value; }
+        /// <summary>开启后由调用方在镜头 LateUpdate 之前调用 Step，自动 Update 不再采样或模拟。在 Awake 里设。没放到面板上：开着却没人调用 Step 时，角色会不动</summary>
+        public bool ManualUpdate { get; set; }
 
         // 没有提交的帧不能重放上一帧的鼠标增量和滚轮。
         private InputFrame _frame;
@@ -103,14 +100,14 @@ namespace Universal3C.Controller
         {
             Init();
             // 输入源要自己挂、自己连（不自动加）。为空也能跑（零输入），但多半是忘了连，提醒一下
-            if (!manualUpdate && inputSource == null)
+            if (!ManualUpdate && inputSource == null)
                 Debug.LogWarning("Mover 没有连输入源（inputSource），按零输入模拟。玩家挂一个 DeviceInputSource 连上；" +
-                                 "外部调用 Step 时请开启 Manual Update", this);
+                                 "自己调用 Step 的，在 Awake 里把 ManualUpdate 设为 true", this);
         }
 
         private void Update()
         {
-            if (manualUpdate)
+            if (ManualUpdate)
                 return;
             // 调试菜单打开时输入源给空输入（但照样模拟：在空中会继续下落）
             InputFrame frame = inputSource != null ? inputSource.Read() : default;
@@ -131,7 +128,7 @@ namespace Universal3C.Controller
         /// </summary>
         public void Step(InputFrame frame, float dt)
         {
-            if (!manualUpdate)
+            if (!ManualUpdate)
                 throw new System.InvalidOperationException("调用 Step 前请开启 Mover.ManualUpdate。");
             Advance(frame, dt);
         }

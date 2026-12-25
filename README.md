@@ -85,7 +85,7 @@ To use a gamepad for sprint and look, add those axes in the Input Manager and ty
 | Transition | Derive from `MovementTransition<TFrom, TTo>` and mark it `[Serializable]`. Implement `Evaluate` and `OnTrigger` |
 | Camera module | Derive from `OptionalCameraModule` and implement `Stage` and `Process` |
 
-To step the simulation yourself, enable `Mover.ManualUpdate` and call `Step(frame, dt)` before the camera's LateUpdate.
+To step the simulation yourself, set `Mover.ManualUpdate = true` in `Awake` and call `Step(frame, dt)` before the camera's LateUpdate.
 
 If your scripts use an asmdef, reference `Universal3C.Core` for input types, plus `Universal3C.Controller`, `Universal3C.Cameras`, `Universal3C.Animation`, `Universal3C.World` or `Universal3C.Rewind` as needed.
 

@@ -53,7 +53,7 @@ namespace Universal3C.Tools
         [Tooltip("录谁：它和它下面的所有物体（开始运行时就在的；之后新加的子物体不录，被删掉的跳过）")]
         [SerializeField] private Mover mover;
 
-        [Tooltip("角色的 Animator，录动画状态")]
+        [Tooltip("角色的 Animator，录动画状态。没有动画的（载具）空着")]
         [SerializeField] private Animator animator;
 
         [Tooltip("录哪个镜头。上面有 CameraDirector 的话，Rig 也录")]

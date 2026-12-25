@@ -85,7 +85,7 @@ https://github.com/zong4/Universal3C.git
 | 模式过渡 | 继承 `MovementTransition<TFrom, TTo>`，标注 `[Serializable]`，实现 `Evaluate` 和 `OnTrigger` |
 | 镜头模块 | 继承 `OptionalCameraModule`，实现 `Stage` 和 `Process` |
 
-要自己推进模拟时，开启 `Mover.ManualUpdate`，在镜头的 LateUpdate 之前调用 `Step(frame, dt)`。
+要自己推进模拟时，在 `Awake` 里把 `Mover.ManualUpdate` 设为 `true`，在镜头的 LateUpdate 之前调用 `Step(frame, dt)`。
 
 如果你的脚本放在 asmdef 里，输入相关的类型引用 `Universal3C.Core`，其余按需引用 `Universal3C.Controller`、`Universal3C.Cameras`、`Universal3C.Animation`、`Universal3C.World` 或 `Universal3C.Rewind`。
 

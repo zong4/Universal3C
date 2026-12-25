@@ -297,8 +297,12 @@ namespace Universal3C.EditorTools
 
         private string StateName(int hash) => _stateNames.TryGetValue(hash, out string name) ? name : "?";
 
-        private string AnimationName(Frame frame) =>
-            frame.NextState == 0 ? StateName(frame.State) : $"{StateName(frame.State)} → {StateName(frame.NextState)}";
+        private string AnimationName(Frame frame)
+        {
+            if (_recorder.Animator == null)
+                return "—";   // 没有动画的（载具）
+            return frame.NextState == 0 ? StateName(frame.State) : $"{StateName(frame.State)} → {StateName(frame.NextState)}";
+        }
 
         private static string CameraName(Frame frame)
         {
@@ -812,7 +816,7 @@ namespace Universal3C.EditorTools
             DrawColumn("移动", frame.Mode + (frame.Grounded ? "（在地上）" : "")
                 + (frame.AttachTime >= 0f ? $"，还有 {frame.AttachTime:0.000} 秒到" : "")
                 + $"\n水平 {HorizontalSpeed(frame):0.00}　竖直 {frame.Velocity.y:0.00} 米/秒\n位置 {frame.Position.ToString("0.00")}");
-            DrawColumn("动画", AnimationName(frame) + $"\n播到 {frame.StateTime:0.00}"
+            DrawColumn("动画", AnimationName(frame) + (_recorder.Animator != null ? $"\n播到 {frame.StateTime:0.00}" : "")
                 + (frame.NextState != 0 ? $"\n过渡 {frame.TransitionProgress:P0}" : ""));
             DrawColumn("镜头", CameraName(frame) + (frame.PreviousRig != null ? $"，过渡 {frame.RigBlend:P0}" : "")
                 + $"\n左右 {frame.Yaw:0.0}°　上下 {frame.Pitch:0.0}°　视野 {frame.FieldOfView:0.0}°"
